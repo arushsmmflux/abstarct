@@ -1,951 +1,2404 @@
-import os
-import logging
-import sqlite3
+import asyncio
 import io
-import random
-import string
-from datetime import datetime
-from dotenv import load_dotenv
+import json
+import logging
+import re
+import secrets
+import sqlite3
+import time
+from datetime import datetime, timezone
+from typing import Any
 
+import qrcode
 from telegram import (
-    Update,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InputMediaPhoto,
     InputMediaVideo,
-    InputMediaPhoto
+    MessageEntity,
+    Update,
 )
+from telegram.constants import MessageEntityType, ParseMode
+from telegram.error import BadRequest, Forbidden, RetryAfter, TelegramError
 from telegram.ext import (
     Application,
-    CommandHandler,
     CallbackQueryHandler,
-    MessageHandler,
+    CommandHandler,
     ContextTypes,
-    filters
+    MessageHandler,
+    filters,
 )
-import qrcode
 
-load_dotenv()
+# ==============================================================================
+# 1. CENTRAL CONFIGURATION (EDIT EVERYTHING HERE WITHOUT TOUCHING BOT LOGIC)
+# ==============================================================================
 
-# ==========================================
-# CONFIGURATION & ENVIRONMENT
-# ==========================================
-BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-ADMIN_IDS_RAW = os.getenv("ADMIN_IDS", "")
-ADMIN_IDS = [int(x.strip()) for x in ADMIN_IDS_RAW.split(",") if x.strip().isdigit()]
+BOT_TOKEN: str = "9098658041:AAE7mw_7GBdca1asUVPnl0V5NgOeXvOTGk"
+ADMIN_IDS: list[int] = [
+    9291817425,  # Replace with your Telegram numeric user ID(s)
+]
 
-DB_FILE = "bot_database.db"
+UPI_ID: str = "yourupi@okaxis"
+UPI_PAYEE_NAME: str = "Premium Store"
+
+START_IMAGE: str = "https://i.ibb.co/Fb6S1mYg/course1.jpg"
+START_CAPTION: str = (
+    "𝗪𝗘𝗟𝗖𝗢𝗠𝗘 𝗧𝗢 𝗣𝗥𝗘𝗠𝗜𝗨𝗠 𝗛𝗨𝗕\n"
+    "Explore 17 curated packs, instant access, and verified delivery.\n"
+    "High-resolution media with gallery save and zero ads.\n"
+    "Fresh content added regularly for active members.\n"
+    "Preview any pack first using its dedicated demo.\n"
+    "Simple UPI QR payments with manual verification.\n"
+    "Track your orders, status, and history in My Profile.\n"
+    "Real customer proofs available anytime in Proofs.\n"
+    "Need help? Our team is ready via Support.\n"
+    "Bundle deal: Pick any 4 eligible packs in Pack 16.\n"
+    "Full access available in All VIP Pack (Pack 17).\n"
+    "Tap any pack below to view details and get started.\n"
+    "Fast, clear, and built for smooth browsing."
+)
+
+SUPPORT_URL: str = "https://t.me/YourSupportUsername"
+PROOF_URL: str = "https://t.me/YourProofChannel"
+
+COMMON_BENEFITS: str = (
+    "• Save directly to gallery\n"
+    "• Zero ads & high quality\n"
+    "• Regular new uploads\n"
+    "• Fast & reliable access"
+)
+
+DB_PATH: str = "premium_bot.db"
+MAX_MEDIA_GROUP_SIZE: int = 10
+PROMO_INTERVAL_SECONDS: int = 2 * 60 * 60  # Every 2 hours
+
+# All provided Telegram Premium Custom Emoji IDs centralized in one dictionary
+CUSTOM_EMOJIS: dict[str, str] = {
+    # Money & Gems - Collection 1
+    "card_1": "6107442434055086407",
+    "bag_1": "6106928884815501813",
+    "diamond_1": "6104942084483982100",
+    "shopping_bag_1": "6105185226877574701",
+    "money_bag_1": "6105113372074712069",
+    "gem_1": "6104644116832853064",
+    "money_wings_1": "6104654373214756740",
+    "coin_1": "6107308383830810726",
+    "card_2": "6105092867900840631",
+    "diamond_2": "6104763190506169050",
+    "chart_up_1": "6107003883534425579",
+    "diamond_3": "6107198351063653837",
+    # Money & Gems - Collection 2
+    "diamond_4": "6105050953315000348",
+    "diamond_5": "6104854029064479590",
+    "trend_up_1": "6154290047534243641",
+    "money_bag_2": "6298302830704860641",
+    "money_bag_3": "6084695716024821348",
+    "chart_1": "6086874613063624715",
+    "trend_down_1": "6087132482900074858",
+    "diamond_6": "6093831210247659531",
+    "dollar_1": "6091277671801561697",
+    "trend_up_2": "6091374171126768955",
+    "trend_down_2": "6093714168093876225",
+    "banknote_1": "5249483078425923131",
+    # Money & Gems - Collection 3
+    "euro_1": "5255723644432176803",
+    "card_3": "5267300544094948794",
+    "bag_2": "5269501182258205420",
+    "money_bag_4": "5893473283696759404",
+    "chart_2": "5895444149699612825",
+    "coin_2": "6039802097916974085",
+    "card_4": "5902056028513505203",
+    "diamond_7": "5465206409392060644",
+    "diamond_8": "5465380231013493263",
+    "diamond_9": "5465399498236785845",
+    "diamond_10": "5465177727600455371",
+    "diamond_11": "5465281390931113531",
+    # Money & Gems - Collection 4
+    "diamond_12": "5465531491171726976",
+    "diamond_13": "5465198579666675725",
+    "diamond_14": "5463349398677254406",
+    # Stars & Fire
+    "star_1": "6104835156978180672",
+    "boom_1": "6105140516268023382",
+    "star_2": "6104819768110357970",
+    "star_3": "6104724286692399966",
+    "star_4": "6107091363428310235",
+    "fire_1": "6106890041131277741",
+    "fire_2": "6105168244576886196",
+    "fire_3": "6106988331457846353",
+    "glow_star_1": "6106975339181778959",
+    "crown_1": "6107295619188007306",
+    "fire_4": "6154579240567183937",
+    "crown_2": "6154731449913188477",
+}
+
+# ImgBB gallery URLs for Plan 17 ("ALL VIP PACK")
+VIP_IMAGES: list[str] = [
+    "https://i.ibb.co/Fb6S1mYg/course1.jpg",
+    "https://i.ibb.co/ZRqKVvRQ/course2.jpg",
+    "https://i.ibb.co/21H7BGM2/course3.jpg",
+    "https://i.ibb.co/QF2v05qK/course4.jpg",
+    "https://i.ibb.co/5X0hc5dd/course5.jpg",
+    "https://i.ibb.co/HLw36KQ4/course6.jpg",
+    "https://i.ibb.co/9kKCd6ZF/course7.jpg",
+    "https://i.ibb.co/C5KZBm7f/course8.jpg",
+    "https://i.ibb.co/qFhKnzcH/course9.jpg",
+    "https://i.ibb.co/Fb6S1mYg/course1.jpg",
+    "https://i.ibb.co/ZRqKVvRQ/course2.jpg",
+    "https://i.ibb.co/21H7BGM2/course3.jpg",
+    "https://i.ibb.co/QF2v05qK/course4.jpg",
+    "https://i.ibb.co/5X0hc5dd/course5.jpg",
+    "https://i.ibb.co/HLw36KQ4/course6.jpg",
+]
+
+# All 17 plans configured centrally
+PLANS: dict[int, dict[str, Any]] = {
+    1: {
+        "name": "Ultimate Masterclass Pack 1",
+        "price": 49,
+        "video_count": "50,000+",
+        "image": "https://i.ibb.co/Fb6S1mYg/course1.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791607740001-dfef0130-88bb-4ca0-948d-b857ba8fc867.mp4",
+            "https://videotourl.com/videos/1791607674607-203922d8-e261-4085-90fc-4be2fd62a6fb.mp4",
+            "https://videotourl.com/videos/1791607662133-116f8c11-861a-4d4c-94a4-411fbd79a4f4.mp4",
+            "https://videotourl.com/videos/1791607553470-a87b7709-29e5-449b-89d2-49ce97c8e367.mp4",
+            "https://videotourl.com/videos/1791607607288-b1cc3341-7d49-473e-8544-840992806dab.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink1",
+    },
+    2: {
+        "name": "Exclusive Video Bundle 2",
+        "price": 49,
+        "video_count": "45,000+",
+        "image": "https://i.ibb.co/ZRqKVvRQ/course2.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791609530271-d1845e11-78bd-4465-a0e3-3e0dd57fb424.mp4",
+            "https://videotourl.com/videos/1791610410648-c50ab2d2-b1b2-4998-8f5f-43a5f719b603.mp4",
+            "https://videotourl.com/videos/1791609652325-1646ca32-e73f-4a5a-9874-a0f4e401c6bb.mp4",
+            "https://videotourl.com/videos/1791609624603-358124e2-dbc4-43b2-9772-e18c1df57397.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink2",
+    },
+    3: {
+        "name": "Premium Creator Pack 3",
+        "price": 49,
+        "video_count": "70,000+",
+        "image": "https://i.ibb.co/21H7BGM2/course3.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791598226633-9d219b40-bf0b-4774-b493-6449c47d5ef1.mp4",
+            "https://videotourl.com/videos/1791598035486-79178a34-a631-49d2-870e-ff3425f1c058.mp4",
+            "https://videotourl.com/videos/1791611314862-1e0e5b81-0a04-436a-9749-4f5e9115404f.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink3",
+    },
+    4: {
+        "name": "Pro Video Collection 4",
+        "price": 69,
+        "video_count": "40,000+",
+        "image": "https://i.ibb.co/QF2v05qK/course4.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791598317965-12b2368c-6035-4e43-b708-df28bcd246b6.mp4",
+            "https://videotourl.com/videos/1791609986226-0b727823-bf05-42b7-80e8-c949f04b95ab.mp4",
+            "https://videotourl.com/videos/1791598333066-6d6fc74f-945c-4641-99d1-d862e59790d4.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink4",
+    },
+    5: {
+        "name": "Advanced Media Pack 5",
+        "price": 58,
+        "video_count": "30,000+",
+        "image": "https://i.ibb.co/5X0hc5dd/course5.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791609855846-9b6bac98-1fcf-4d60-b612-3e5abaf6be7e.mp4",
+            "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink5",
+    },
+    6: {
+        "name": "Starter Creators Pack 6",
+        "price": 39,
+        "video_count": "56,000+",
+        "image": "https://i.ibb.co/HLw36KQ4/course6.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791611037316-4db456f2-f82c-4468-9f48-381341ed6e55.mp4",
+            "https://videotourl.com/videos/1791611085614-c863517b-d989-4d6f-b6ef-d23db0b73f5a.mp4",
+            "https://videotourl.com/videos/1791611220352-ba6538bc-4db1-401e-81f7-88c53824e27f.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink6",
+    },
+    7: {
+        "name": "Mega Creator Bundle 7",
+        "price": 49,
+        "video_count": "67,000+",
+        "image": "https://i.ibb.co/9kKCd6ZF/course7.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791611423923-36dbbbf3-84c1-4754-a7e4-dc05798eaa03.mp4",
+            "https://videotourl.com/videos/1791611350514-052fe889-5ac7-4446-91ef-2f928070e131.mp4",
+            "https://videotourl.com/videos/1791609591492-b5b0f616-27c5-436f-9aa9-e70720337677.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink7",
+    },
+    8: {
+        "name": "Elite Video Library 8",
+        "price": 49,
+        "video_count": "18,000+",
+        "image": "https://i.ibb.co/C5KZBm7f/course8.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791611713436-2f106a4b-9ee1-4d9b-8e06-c30a0fe309e7.mp4",
+            "https://videotourl.com/videos/1791611779829-f05b75a9-65c7-441d-ad89-5d5f15301b01.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink8",
+    },
+    9: {
+        "name": "Super Viral Pack 9",
+        "price": 69,
+        "video_count": "70,000+",
+        "image": "https://i.ibb.co/qFhKnzcH/course9.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791611593469-187437c5-8f84-41c6-afa1-3d61feb9ff72.mp4",
+            "https://videotourl.com/videos/1791611552865-c2cf6f7d-1544-4c34-9bdb-5e5fb2092584.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink9",
+    },
+    10: {
+        "name": "Studio Vault Pack 10",
+        "price": 45,
+        "video_count": "35,000+",
+        "image": "https://i.ibb.co/Fb6S1mYg/course1.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791607740001-dfef0130-88bb-4ca0-948d-b857ba8fc867.mp4",
+            "https://videotourl.com/videos/1791607674607-203922d8-e261-4085-90fc-4be2fd62a6fb.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink10",
+    },
+    11: {
+        "name": "Trending Reels Pack 11",
+        "price": 45,
+        "video_count": "42,000+",
+        "image": "https://i.ibb.co/ZRqKVvRQ/course2.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791609530271-d1845e11-78bd-4465-a0e3-3e0dd57fb424.mp4",
+            "https://videotourl.com/videos/1791610410648-c50ab2d2-b1b2-4998-8f5f-43a5f719b603.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink11",
+    },
+    12: {
+        "name": "HD Spotlight Pack 12",
+        "price": 55,
+        "video_count": "28,000+",
+        "image": "https://i.ibb.co/21H7BGM2/course3.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791598226633-9d219b40-bf0b-4774-b493-6449c47d5ef1.mp4",
+            "https://videotourl.com/videos/1791598035486-79178a34-a631-49d2-870e-ff3425f1c058.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink12",
+    },
+    13: {
+        "name": "Prime Showcase Pack 13",
+        "price": 59,
+        "video_count": "38,000+",
+        "image": "https://i.ibb.co/QF2v05qK/course4.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791598317965-12b2368c-6035-4e43-b708-df28bcd246b6.mp4",
+            "https://videotourl.com/videos/1791609986226-0b727823-bf05-42b7-80e8-c949f04b95ab.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink13",
+    },
+    14: {
+        "name": "Selected Cuts Pack 14",
+        "price": 49,
+        "video_count": "31,000+",
+        "image": "https://i.ibb.co/5X0hc5dd/course5.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791609855846-9b6bac98-1fcf-4d60-b612-3e5abaf6be7e.mp4",
+            "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink14",
+    },
+    15: {
+        "name": "Gold Edition Pack 15",
+        "price": 79,
+        "video_count": "60,000+",
+        "image": "https://i.ibb.co/HLw36KQ4/course6.jpg",
+        "videos": [
+            "https://videotourl.com/videos/1791611037316-4db456f2-f82c-4468-9f48-381341ed6e55.mp4",
+            "https://videotourl.com/videos/1791611085614-c863517b-d989-4d6f-b6ef-d23db0b73f5a.mp4",
+        ],
+        "channel_link": "https://t.me/+YourChannelLink15",
+    },
+    16: {
+        "name": "BUY ANY 4 PACKS FOR ₹120",
+        "price": 120,
+        "video_count": "4 Selected Packs",
+        "image": "https://i.ibb.co/9kKCd6ZF/course7.jpg",
+        "videos": [],
+        "channel_link": "https://t.me/+YourBundleChannelLink",
+    },
+    17: {
+        "name": "ALL VIP PACK",
+        "price": 399,
+        "video_count": "Full VIP Vault",
+        "image": "https://i.ibb.co/qFhKnzcH/course9.jpg",
+        "videos": [],
+        "channel_link": "https://t.me/+YourVipChannelLink",
+    },
+}
+
+# ==============================================================================
+# 2. LOGGING & DATABASE LAYER (SQLITE PERSISTENCE)
+# ==============================================================================
 
 logging.basicConfig(
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
 )
 logger = logging.getLogger(__name__)
 
-# ==========================================
-# DATABASE SETUP & HELPERS
-# ==========================================
-def init_db():
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY,
-            username TEXT,
-            first_name TEXT,
-            joined_at TEXT
-        )
-    """)
-    
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS config (
-            key TEXT PRIMARY KEY,
-            value TEXT
-        )
-    """)
-    
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS plans (
-            plan_id TEXT PRIMARY KEY,
-            name TEXT,
-            price REAL,
-            original_price REAL,
-            caption TEXT,
-            join_link TEXT,
-            is_active INTEGER DEFAULT 1,
-            slot_index INTEGER
-        )
-    """)
-    
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS demos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            plan_id TEXT,
-            file_id TEXT
-        )
-    """)
-    
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS orders (
-            order_id TEXT PRIMARY KEY,
-            user_id INTEGER,
-            plan_id TEXT,
-            price REAL,
-            file_id TEXT,
-            status TEXT DEFAULT 'pending',
-            created_at TEXT,
-            approved_at TEXT
-        )
-    """)
-    
-    # Initialize default configurations if not present
-    defaults = {
-        "upi_id": "merchant@upi",
-        "payee_name": "Digital Store",
-        "qr_file_id": "",
-        "start_message": (
-            "✨ <b>WELCOME TO OUR DIGITAL STORE</b> ✨\n\n"
-            "🔥 Discover high-quality verified digital packs and masterclasses.\n"
-            "🚀 Instant delivery upon manual verification by our support team.\n"
-            "💎 100% trusted community with daily proofs.\n\n"
-            "👇 <b>Select a plan below to get started:</b>"
-        ),
-        "how_to_use": (
-            "📖 <b>HOW TO PURCHASE</b>\n\n"
-            "<b>Step 1:</b> Select your preferred plan from the main menu.\n"
-            "<b>Step 2:</b> Click on <b>CONFIRM</b>.\n"
-            "<b>Step 3:</b> Scan the QR code and pay the exact amount.\n"
-            "<b>Step 4:</b> Click <b>VERIFY</b>.\n"
-            "<b>Step 5:</b> Send your payment screenshot.\n"
-            "<b>Step 6:</b> Wait for admin approval (5-10 mins)."
-        ),
-        "success_message": "🎉 <b>Congratulations! Your payment has been approved.</b>\n\nClick the button below to join your channel/group! 🚀",
-        "rejection_message": "❌ <b>Your payment submission was rejected.</b>\nPlease check your screenshot or contact support.",
-        "proof_url": "https://t.me/fluxproofs",
-        "support_url": "https://t.me/fluxsupport"
-    }
-    
-    for k, v in defaults.items():
-        cursor.execute("INSERT OR IGNORE INTO config (key, value) VALUES (?, ?)", (k, v))
-        
-    # Initialize 11 default plan slots if empty
-    cursor.execute("SELECT COUNT(*) FROM plans")
-    if cursor.fetchone()[0] == 0:
-        for i in range(1, 12):
-            cursor.execute(
-                "INSERT INTO plans (plan_id, name, price, original_price, caption, join_link, is_active, slot_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (f"plan_{i}", f"Digital Pack {i}", 49.0 * i, 99.0 * i, f"Exclusive content pack #{i} with lifetime updates.", "https://t.me/+examplelink", 1, i)
-            )
-            
-    conn.commit()
-    conn.close()
 
-def get_config(key):
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("SELECT value FROM config WHERE key=?", (key,))
-    row = cursor.fetchone()
-    conn.close()
-    return row[0] if row else ""
+def get_db_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    return conn
 
-def set_config(key, value):
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", (key, value))
-    conn.commit()
-    conn.close()
 
-def is_admin(user_id):
-    return user_id in ADMIN_IDS
-
-def generate_order_id():
-    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=10))
-
-# ==========================================
-# USER & CLIENT HANDLERS
-# ==========================================
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute(
-        "INSERT OR IGNORE INTO users (user_id, username, first_name, joined_at) VALUES (?, ?, ?, ?)",
-        (user.id, user.username, user.first_name, datetime.utcnow().isoformat())
-    )
-    conn.commit()
-    conn.close()
-
-    start_msg = get_config("start_message")
-    
-    cursor = sqlite3.connect(DB_FILE).cursor()
-    cursor.execute("SELECT plan_id, name, price FROM plans WHERE is_active=1 ORDER BY slot_index ASC")
-    active_plans = cursor.fetchall()
-    conn.close()
-
-    keyboard = []
-    for plan_id, name, price in active_plans:
-        keyboard.append([InlineKeyboardButton(f"🟢 {name} - ₹{price}", callback_data=f"plan_{plan_id}")])
-    
-    keyboard.append([
-        InlineKeyboardButton("📚 HOW TO USE", callback_data="how_to_use"),
-        InlineKeyboardButton("🔴 PROOFS", url=get_config("proof_url"))
-    ])
-    keyboard.append([InlineKeyboardButton("📞 SUPPORT", url=get_config("support_url"))])
-    
-    reply_markup = InlineKeyboardMarkup(keyboard)
-
-    if update.callback_query:
-        query = update.callback_query
-        await query.answer()
-        try:
-            await query.message.delete()
-        except Exception:
-            pass
-        await context.bot.send_message(
-            chat_id=user.id,
-            text=start_msg,
-            reply_markup=reply_markup,
-            parse_mode="HTML"
-        )
-    else:
-        await update.message.reply_text(
-            start_msg,
-            reply_markup=reply_markup,
-            parse_mode="HTML"
-        )
-
-async def how_to_use_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    text = get_config("how_to_use")
-    keyboard = [[InlineKeyboardButton("🔵 BACK", callback_data="back_to_main")]]
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    await query.message.edit_text(text, reply_markup=reply_markup, parse_mode="HTML")
-
-async def back_to_main_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await start(update, context)
-
-async def plan_detail_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    plan_id = query.data.replace("plan_", "")
-    
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("SELECT name, price, original_price, caption FROM plans WHERE plan_id=?", (plan_id,))
-    plan = cursor.fetchone()
-    
-    cursor.execute("SELECT file_id FROM demos WHERE plan_id=?", (plan_id,))
-    demos = cursor.fetchall()
-    conn.close()
-    
-    if not plan:
-        await query.answer("Plan not found.", show_alert=True)
-        return
-
-    name, price, orig_price, caption = plan
-    
+def init_db() -> None:
+    conn = get_db_connection()
     try:
-        await query.message.delete()
-    except Exception:
-        pass
+        cur = conn.cursor()
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                user_id INTEGER PRIMARY KEY,
+                full_name TEXT NOT NULL,
+                username TEXT,
+                registered_at TEXT NOT NULL,
+                opted_in_broadcasts INTEGER NOT NULL DEFAULT 1,
+                opted_in_announcements INTEGER NOT NULL DEFAULT 1,
+                share_screenshot_publicly INTEGER NOT NULL DEFAULT 1
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_states (
+                user_id INTEGER PRIMARY KEY,
+                mode TEXT,
+                active_trx_id TEXT,
+                bundle_selected_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS transactions (
+                trx_id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                plan_id INTEGER NOT NULL,
+                selected_plans_json TEXT NOT NULL DEFAULT '[]',
+                amount INTEGER NOT NULL,
+                upi_id TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'CREATED',
+                screenshot_file_id TEXT,
+                created_at TEXT NOT NULL,
+                submitted_at TEXT,
+                processed_at TEXT,
+                processed_by INTEGER,
+                FOREIGN KEY (user_id) REFERENCES users (user_id)
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS purchased_plans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                plan_id INTEGER NOT NULL,
+                trx_id TEXT NOT NULL,
+                granted_at TEXT NOT NULL,
+                UNIQUE(user_id, plan_id, trx_id),
+                FOREIGN KEY (user_id) REFERENCES users (user_id),
+                FOREIGN KEY (trx_id) REFERENCES transactions (trx_id)
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bot_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS broadcasts (
+                broadcast_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_id INTEGER NOT NULL,
+                source_chat_id INTEGER NOT NULL,
+                source_message_id INTEGER NOT NULL,
+                total_users INTEGER NOT NULL DEFAULT 0,
+                delivered_count INTEGER NOT NULL DEFAULT 0,
+                failed_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                completed_at TEXT
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS broadcast_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                broadcast_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                error_detail TEXT,
+                logged_at TEXT NOT NULL,
+                UNIQUE(broadcast_id, user_id),
+                FOREIGN KEY (broadcast_id) REFERENCES broadcasts (broadcast_id)
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS promo_config (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                source_chat_id INTEGER,
+                source_message_id INTEGER,
+                is_running INTEGER NOT NULL DEFAULT 0,
+                last_run_at TEXT,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
 
-    # Send demo videos with spoiler if available
-    if demos:
-        media_group = []
-        for idx, (file_id,) in enumerate(demos[:10]): # Telegram supports up to 10 media in group
-            media_group.append(InputMediaVideo(
-                media=file_id,
-                has_spoiler=True,
-                caption=f"🎥 Demo Preview {idx+1}" if idx == 0 else ""
-            ))
-        try:
-            await context.bot.send_media_group(chat_id=update.effective_user.id, media=media_group)
-        except Exception as e:
-            logger.error(f"Failed to send media group: {e}")
+        cur.execute(
+            "INSERT OR IGNORE INTO bot_settings (key, value) VALUES (?, ?)",
+            ("upi_id", UPI_ID),
+        )
+        now_iso = datetime.now(timezone.utc).isoformat()
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO promo_config (id, source_chat_id, source_message_id, is_running, last_run_at, updated_at)
+            VALUES (1, NULL, NULL, 0, NULL, ?)
+            """,
+            (now_iso,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
-    detail_text = (
-        f"📦 <b>Plan:</b> {name}\n"
-        f"💰 <b>Price:</b> ̶₹̶{orig_price} ₹{price} 🔥\n\n"
-        f"<b>Description:</b>\n{caption}"
-    )
-    
-    keyboard = [
-        [InlineKeyboardButton("🟢 CONFIRM", callback_data=f"confirm_{plan_id}")],
-        [InlineKeyboardButton("🔴 CANCEL", callback_data="back_to_main")]
-    ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    
-    await context.bot.send_message(
-        chat_id=update.effective_user.id,
-        text=detail_text,
-        reply_markup=reply_markup,
-        parse_mode="HTML"
-    )
 
-async def confirm_purchase_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    plan_id = query.data.replace("confirm_", "")
-    user_id = update.effective_user.id
-    
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("SELECT name, price FROM plans WHERE plan_id=?", (plan_id,))
-    plan = cursor.fetchone()
-    conn.close()
-    
-    if not plan:
-        await query.answer("Plan not found.", show_alert=True)
+def get_current_upi() -> str:
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT value FROM bot_settings WHERE key = 'upi_id'").fetchone()
+        return row["value"] if row and row["value"] else UPI_ID
+    finally:
+        conn.close()
+
+
+def set_current_upi(new_upi: str) -> None:
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO bot_settings (key, value) VALUES ('upi_id', ?)",
+            (new_upi.strip(),),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def upsert_user(user: Any) -> None:
+    if not user:
         return
+    full_name = (user.full_name or user.first_name or f"User {user.id}").strip()
+    username = user.username
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO users (user_id, full_name, username, registered_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                full_name = excluded.full_name,
+                username = excluded.username
+            """,
+            (user.id, full_name, username, now_str),
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO user_states (user_id, mode, active_trx_id, bundle_selected_json, updated_at)
+            VALUES (?, NULL, NULL, '[]', ?)
+            """,
+            (user.id, now_str),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
-    name, price = plan
-    order_id = generate_order_id()
-    
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute(
-        "INSERT INTO orders (order_id, user_id, plan_id, price, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
-        (order_id, user_id, plan_id, price, datetime.utcnow().isoformat())
-    )
-    conn.commit()
-    conn.close()
-    
-    upi_id = get_config("upi_id")
-    payee = get_config("payee_name")
-    
-    upi_uri = f"upi://pay?pa={upi_id}&pn={payee}&am={price}&cu=INR"
-    qr = qrcode.QRCode(version=1, box_size=10, border=2)
+
+def get_user_state(user_id: int) -> dict[str, Any]:
+    conn = get_db_connection()
+    try:
+        row = conn.execute(
+            "SELECT user_id, mode, active_trx_id, bundle_selected_json FROM user_states WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return {"mode": None, "active_trx_id": None, "bundle_selected": []}
+        try:
+            selected = json.loads(row["bundle_selected_json"] or "[]")
+            if not isinstance(selected, list):
+                selected = []
+        except json.JSONDecodeError:
+            selected = []
+        return {
+            "mode": row["mode"],
+            "active_trx_id": row["active_trx_id"],
+            "bundle_selected": [int(x) for x in selected],
+        }
+    finally:
+        conn.close()
+
+
+def update_user_state(
+    user_id: int,
+    *,
+    mode: str | None = ...,  # type: ignore[assignment]
+    active_trx_id: str | None = ...,  # type: ignore[assignment]
+    bundle_selected: list[int] | None = ...,  # type: ignore[assignment]
+) -> None:
+    current = get_user_state(user_id)
+    next_mode = current["mode"] if mode is ... else mode
+    next_trx = current["active_trx_id"] if active_trx_id is ... else active_trx_id
+    next_bundle = current["bundle_selected"] if bundle_selected is ... else bundle_selected
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO user_states (user_id, mode, active_trx_id, bundle_selected_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                mode = excluded.mode,
+                active_trx_id = excluded.active_trx_id,
+                bundle_selected_json = excluded.bundle_selected_json,
+                updated_at = excluded.updated_at
+            """,
+            (user_id, next_mode, next_trx, json.dumps(next_bundle), now_iso),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def generate_unique_trx_id(conn: sqlite3.Connection) -> str:
+    for _ in range(100):
+        trx_id = f"{secrets.randbelow(9000000) + 1000000:07d}"
+        exists = conn.execute(
+            "SELECT 1 FROM transactions WHERE trx_id = ?", (trx_id,)
+        ).fetchone()
+        if not exists:
+            return trx_id
+    raise RuntimeError("Unable to generate a unique 7-digit TRX ID.")
+
+
+def create_transaction(
+    user_id: int,
+    plan_id: int,
+    amount: int,
+    upi_id: str,
+    selected_plans: list[int] | None = None,
+) -> str:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    selected_list = selected_plans or []
+    conn = get_db_connection()
+    try:
+        trx_id = generate_unique_trx_id(conn)
+        conn.execute(
+            """
+            INSERT INTO transactions (
+                trx_id, user_id, plan_id, selected_plans_json, amount, upi_id, status, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'CREATED', ?)
+            """,
+            (trx_id, user_id, plan_id, json.dumps(selected_list), amount, upi_id, now_iso),
+        )
+        conn.commit()
+        return trx_id
+    finally:
+        conn.close()
+
+
+def attach_transaction_screenshot(trx_id: str, user_id: int, screenshot_file_id: str) -> tuple[bool, str]:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_db_connection()
+    try:
+        row = conn.execute(
+            "SELECT trx_id, user_id, status, screenshot_file_id FROM transactions WHERE trx_id = ?",
+            (trx_id,),
+        ).fetchone()
+        if not row or row["user_id"] != user_id:
+            return False, "Transaction not found for your account."
+        if row["status"] in ("SUBMITTED", "APPROVED", "REJECTED"):
+            return False, f"This transaction is already {row['status'].lower()}."
+        conn.execute(
+            """
+            UPDATE transactions
+            SET status = 'SUBMITTED', screenshot_file_id = ?, submitted_at = ?
+            WHERE trx_id = ? AND user_id = ? AND status = 'CREATED'
+            """,
+            (screenshot_file_id, now_iso, trx_id, user_id),
+        )
+        conn.commit()
+        return True, "Submitted"
+    finally:
+        conn.close()
+
+
+def cancel_transaction(trx_id: str, user_id: int) -> None:
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            UPDATE transactions
+            SET status = 'CANCELLED', processed_at = ?
+            WHERE trx_id = ? AND user_id = ? AND status = 'CREATED'
+            """,
+            (datetime.now(timezone.utc).isoformat(), trx_id, user_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# 3. TYPOGRAPHY & TELEGRAM CUSTOM EMOJI HELPERS (UTF-16 SAFE)
+# ==============================================================================
+
+BOLD_SANS_MAP: dict[str, str] = {
+    **{chr(ord("A") + i): chr(0x1D5D4 + i) for i in range(26)},
+    **{chr(ord("a") + i): chr(0x1D5EE + i) for i in range(26)},
+    **{str(i): chr(0x1D7EC + i) for i in range(10)},
+}
+
+
+def to_bold_sans(text: str) -> str:
+    """Convert ASCII letters and digits into Unicode Mathematical Bold Sans-Serif."""
+    return "".join(BOLD_SANS_MAP.get(ch, ch) for ch in text)
+
+
+def utf16_len(text: str) -> int:
+    """Return string length measured in UTF-16 code units as required by Telegram."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def build_custom_emoji_text(
+    parts: list[tuple[str, str | None]],
+) -> tuple[str, list[MessageEntity]]:
+    """
+    Build plain text + MessageEntity list for Telegram custom emojis.
+    Each item in `parts` is `(segment_text, emoji_key_or_None)`.
+    When `emoji_key` is provided and present in `CUSTOM_EMOJIS`, attaches a
+    `CUSTOM_EMOJI` entity spanning `segment_text` in UTF-16 units.
+    """
+    chunks: list[str] = []
+    raw_entities: list[MessageEntity] = []
+    cursor_utf16 = 0
+
+    for segment, emoji_key in parts:
+        if not segment:
+            continue
+        seg_utf16_len = utf16_len(segment)
+        if emoji_key and emoji_key in CUSTOM_EMOJIS:
+            emoji_id = CUSTOM_EMOJIS[emoji_key].strip()
+            if emoji_id and emoji_id.isdigit():
+                raw_entities.append(
+                    MessageEntity(
+                        type=MessageEntityType.CUSTOM_EMOJI,
+                        offset=cursor_utf16,
+                        length=seg_utf16_len,
+                        custom_emoji_id=emoji_id,
+                    )
+                )
+        chunks.append(segment)
+        cursor_utf16 += seg_utf16_len
+
+    full_text = "".join(chunks)
+    adjusted = MessageEntity.adjust_message_entities_to_utf_16(full_text, raw_entities)
+    return full_text, list(adjusted)
+
+
+async def send_rich_message(
+    bot: Any,
+    chat_id: int,
+    parts: list[tuple[str, str | None]],
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> Any:
+    """Send a text message with custom emojis; gracefully fall back if an emoji ID is rejected."""
+    text, entities = build_custom_emoji_text(parts)
+    try:
+        return await bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            entities=entities if entities else None,
+            reply_markup=reply_markup,
+        )
+    except BadRequest as exc:
+        if "CUSTOM_EMOJI" in str(exc).upper() or "EMOJI" in str(exc).upper():
+            logger.warning("Custom emoji rejected by Telegram, retrying without entities: %s", exc)
+            return await bot.send_message(chat_id=chat_id, text=text, reply_markup=reply_markup)
+        raise
+
+
+async def send_rich_photo(
+    bot: Any,
+    chat_id: int,
+    photo: str,
+    parts: list[tuple[str, str | None]],
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> Any:
+    """Send a photo with custom emoji caption entities; gracefully fall back if needed."""
+    caption, entities = build_custom_emoji_text(parts)
+    try:
+        return await bot.send_photo(
+            chat_id=chat_id,
+            photo=photo,
+            caption=caption,
+            caption_entities=entities if entities else None,
+            reply_markup=reply_markup,
+        )
+    except BadRequest as exc:
+        if "CUSTOM_EMOJI" in str(exc).upper() or "EMOJI" in str(exc).upper():
+            logger.warning("Custom emoji rejected in caption, retrying without entities: %s", exc)
+            return await bot.send_photo(
+                chat_id=chat_id,
+                photo=photo,
+                caption=caption,
+                reply_markup=reply_markup,
+            )
+        raise
+
+
+def is_valid_upi(upi: str) -> bool:
+    return bool(re.fullmatch(r"[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+", upi.strip()))
+
+
+def generate_upi_qr_buffer(upi_id: str, payee_name: str, amount: int, trx_id: str) -> io.BytesIO:
+    upi_uri = f"upi://pay?pa={upi_id}&pn={payee_name}&am={amount}&cu=INR&tn=TRX{trx_id}"
+    qr = qrcode.QRCode(version=1, box_size=10, border=4)
     qr.add_data(upi_uri)
     qr.make(fit=True)
     img = qr.make_image(fill_color="black", back_color="white")
-    
-    bio = io.BytesIO()
-    bio.name = "qr.png"
-    img.save(bio, "PNG")
-    bio.seek(0)
-    
-    payment_caption = (
-        f"💳 <b>PAYMENT PAGE</b>\n\n"
-        f"📦 <b>Plan:</b> {name}\n"
-        f"💰 <b>Amount:</b> ₹{price}\n"
-        f"🆔 <b>Order ID:</b> <code>{order_id}</code>\n"
-        f"📌 <b>UPI ID:</b> <code>{upi_id}</code>\n\n"
-        "<b>Steps:</b>\n"
-        "1️⃣ Scan QR & pay exact amount.\n"
-        "2️⃣ Click <b>VERIFY</b> below.\n"
-        "3️⃣ Send screenshot."
-    )
-    
-    keyboard = [
-        [InlineKeyboardButton("🟢 VERIFY", callback_data=f"verify_{order_id}")],
-        [InlineKeyboardButton("🔴 CANCEL PURCHASE", callback_data="back_to_main")]
-    ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    
-    await query.message.delete()
-    await context.bot.send_photo(
-        chat_id=user_id,
-        photo=bio,
-        caption=payment_caption,
-        reply_markup=reply_markup,
-        parse_mode="HTML"
-    )
+    buf = io.BytesIO()
+    buf.name = f"qr_{trx_id}.png"
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
 
-async def verify_order_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    order_id = query.data.replace("verify_", "")
-    
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("SELECT plan_id, price FROM orders WHERE order_id=?", (order_id,))
-    order = cursor.fetchone()
-    conn.close()
-    
-    if not order:
-        await query.answer("Order not found.", show_alert=True)
-        return
-        
-    plan_id, price = order
-    context.user_data["awaiting_screenshot_order"] = order_id
-    
-    keyboard = [[InlineKeyboardButton("🔴 CANCEL PURCHASE", callback_data="back_to_main")]]
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    
-    await query.message.edit_caption(
-        caption=(
-            f"📸 <b>PLEASE UPLOAD PAYMENT SCREENSHOT</b>\n\n"
-            f"🆔 Order ID: <code>{order_id}</code>\n"
-            f"💰 Amount: ₹{price}\n\n"
-            "Send your payment receipt screenshot as an image now."
-        ),
-        reply_markup=reply_markup,
-        parse_mode="HTML"
-    )
 
-async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user
-    if "awaiting_screenshot_order" not in context.user_data:
-        return
-
-    if not update.message.photo:
-        await update.message.reply_text("⚠️ Please send a valid photo screenshot.")
-        return
-
-    order_id = context.user_data.pop("awaiting_screenshot_order")
-    photo_file = update.message.photo[-1]
-    file_id = photo_file.file_id
-    
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("UPDATE orders SET file_id=? WHERE order_id=?", (file_id, order_id))
-    cursor.execute("SELECT plan_id, price, created_at FROM orders WHERE order_id=?", (order_id,))
-    order_info = cursor.fetchone()
-    
-    cursor.execute("SELECT name FROM plans WHERE plan_id=?", (order_info[0],))
-    plan_name = cursor.fetchone()[0]
-    conn.commit()
-    conn.close()
-    
-    price = order_info[1]
-    created_at = order_info[2]
-    
-    await update.message.reply_text("✅ <b>Screenshot received successfully!</b>\nOur admins are reviewing your payment. Please wait 5-10 minutes.", parse_mode="HTML")
-    
-    admin_caption = (
-        "📥 <b>NEW PAYMENT SUBMISSION</b>\n\n"
-        f"📦 Plan: {plan_name}\n"
-        f"💰 Amount: ₹{price}\n"
-        f"🆔 Order ID: <code>{order_id}</code>\n"
-        f"👤 User: {user.first_name} (@{user.username if user.username else 'N/A'})\n"
-        f"🆔 User ID: <code>{user.id}</code>\n"
-        f"⏰ Time: {created_at}"
-    )
-    admin_keyboard = [
-        [
-            InlineKeyboardButton("🟢 APPROVE", callback_data=f"adm_app_{order_id}"),
-            InlineKeyboardButton("🔴 REJECT", callback_data=f"adm_rej_{order_id}")
-        ]
-    ]
-    admin_markup = InlineKeyboardMarkup(admin_keyboard)
-    
-    for admin_id in ADMIN_IDS:
-        try:
-            await context.bot.send_photo(
-                chat_id=admin_id,
-                photo=file_id,
-                caption=admin_caption,
-                reply_markup=admin_markup,
-                parse_mode="HTML"
-            )
-        except Exception as e:
-            logger.error(f"Failed to notify admin {admin_id}: {e}")
-
-# ==========================================
-# ADMIN ORDER & APPROVAL MANAGEMENT
-# ==========================================
-async def admin_approve_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    admin_id = update.effective_user.id
-    if not is_admin(admin_id):
-        await query.answer("Unauthorized.", show_alert=True)
-        return
-
-    order_id = query.data.replace("adm_app_", "")
-    
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("SELECT user_id, plan_id, price, status FROM orders WHERE order_id=?", (order_id,))
-    row = cursor.fetchone()
-    
-    if not row:
-        conn.close()
-        await query.answer("Order not found.", show_alert=True)
-        return
-        
-    user_id, plan_id, price, status = row
-    if status != 'pending':
-        conn.close()
-        await query.answer(f"Order already processed ({status}).", show_alert=True)
-        return
-        
-    cursor.execute("UPDATE orders SET status='approved', approved_at=? WHERE order_id=?", (datetime.utcnow().isoformat(), order_id))
-    cursor.execute("SELECT name, caption, join_link FROM plans WHERE plan_id=?", (plan_id,))
-    plan_info = cursor.fetchone()
-    conn.commit()
-    conn.close()
-    
-    plan_name, caption, join_link = plan_info
-    
-    await query.answer("Payment Approved!")
-    await query.edit_message_caption(caption=query.message.caption + "\n\n<b>STATUS: APPROVED ✅</b>", parse_mode="HTML")
-    
-    # Notify user with join button
-    success_text = (
-        f"{get_config('success_message')}\n\n"
-        f"📦 <b>Plan:</b> {plan_name}\n"
-        f"💰 <b>Paid:</b> ₹{price}\n"
-        f"🆔 <b>Order ID:</b> <code>{order_id}</code>\n\n"
-        f"<b>Details:</b>\n{caption}"
-    )
-    user_keyboard = [[InlineKeyboardButton("🚀 JOIN NOW", url=join_link)]]
+def format_elapsed_delivery(created_iso: str | None, processed_iso: str | None) -> str:
+    if not created_iso or not processed_iso:
+        return "Instant / Verified"
     try:
-        await context.bot.send_message(
-            chat_id=user_id,
-            text=success_text,
-            reply_markup=InlineKeyboardMarkup(user_keyboard),
-            parse_mode="HTML"
-        )
-    except Exception as e:
-        logger.error(f"Failed to notify user {user_id}: {e}")
+        t0 = datetime.fromisoformat(created_iso)
+        t1 = datetime.fromisoformat(processed_iso)
+        secs = max(1, int((t1 - t0).total_seconds()))
+        if secs < 60:
+            return f"{secs} sec"
+        mins = secs // 60
+        rem_secs = secs % 60
+        if mins < 60:
+            return f"{mins}m {rem_secs}s" if rem_secs else f"{mins} min"
+        hours = mins // 60
+        rem_mins = mins % 60
+        return f"{hours}h {rem_mins}m"
+    except ValueError:
+        return "Verified"
 
-    # Broadcast success to all active users
-    broadcast_text = (
-        "🎉 <b>Someone Just Purchased a New Pack!</b>\n\n"
-        f"📦 <b>Plan:</b> {plan_name}\n"
-        f"💰 <b>Amount:</b> ₹{price}\n"
-        f"🆔 <b>Order ID:</b> <code>{order_id}</code>"
+
+# ==============================================================================
+# 4. MENUS & KEYBOARD BUILDERS
+# ==============================================================================
+
+def build_main_menu_keyboard() -> InlineKeyboardMarkup:
+    """21 inline buttons: 17 plans + Demo + Proofs + Support + My Profile."""
+    rows: list[list[InlineKeyboardButton]] = []
+    for plan_id in range(1, 18):
+        plan = PLANS.get(plan_id)
+        if plan:
+            rows.append(
+                [InlineKeyboardButton(text=str(plan["name"]), callback_data=f"plan_open:{plan_id}")]
+            )
+    rows.append([InlineKeyboardButton(text="🎬 Demo", callback_data="demo_menu")])
+    rows.append(
+        [
+            InlineKeyboardButton(text="✅ Proofs", callback_data="menu_proofs"),
+            InlineKeyboardButton(text="💬 Support", callback_data="menu_support"),
+        ]
     )
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("SELECT user_id FROM users")
-    all_users = cursor.fetchall()
-    conn.close()
-    
-    for (uid,) in all_users:
+    rows.append([InlineKeyboardButton(text="👤 My Profile", callback_data="menu_profile")])
+    return InlineKeyboardMarkup(rows)
+
+
+def build_check_plans_only_keyboard() -> InlineKeyboardMarkup:
+    """Menu containing ONLY the 17 plan buttons (used by CHECK PLANS)."""
+    rows: list[list[InlineKeyboardButton]] = []
+    for plan_id in range(1, 18):
+        plan = PLANS.get(plan_id)
+        if plan:
+            rows.append(
+                [InlineKeyboardButton(text=str(plan["name"]), callback_data=f"plan_open:{plan_id}")]
+            )
+    return InlineKeyboardMarkup(rows)
+
+
+def build_main_demo_menu_keyboard() -> InlineKeyboardMarkup:
+    """Demo buttons for every plan except Plan 16, plus Back."""
+    rows: list[list[InlineKeyboardButton]] = []
+    for plan_id in range(1, 18):
+        if plan_id == 16:
+            continue
+        plan = PLANS.get(plan_id)
+        if plan:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"Demo 🎬 {plan['name']}",
+                        callback_data=f"demo_start:{plan_id}",
+                    )
+                ]
+            )
+    rows.append([InlineKeyboardButton(text="◀️ Back", callback_data="menu_home")])
+    return InlineKeyboardMarkup(rows)
+
+
+def build_admin_panel_keyboard() -> InlineKeyboardMarkup:
+    """Four admin buttons: Change UPI, Broadcast, Run Promo, Set Promo Message."""
+    conn = get_db_connection()
+    try:
+        promo = conn.execute("SELECT is_running FROM promo_config WHERE id = 1").fetchone()
+        is_running = bool(promo and promo["is_running"])
+    finally:
+        conn.close()
+
+    rows = [
+        [
+            InlineKeyboardButton(text="💳 Change UPI", callback_data="adm_change_upi"),
+            InlineKeyboardButton(text="📢 Broadcast", callback_data="adm_broadcast"),
+        ],
+        [
+            InlineKeyboardButton(
+                text="⏹ Stop Promo" if is_running else "🚀 Run Promo",
+                callback_data="adm_stop_promo" if is_running else "adm_run_promo",
+            ),
+            InlineKeyboardButton(text="📝 Set Promo Message", callback_data="adm_set_promo"),
+        ],
+    ]
+    return InlineKeyboardMarkup(rows)
+
+
+async def send_main_menu(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+    parts: list[tuple[str, str | None]] = [
+        ("💎", "diamond_1"),
+        (f" {START_CAPTION}", None),
+    ]
+    await send_rich_photo(
+        bot=context.bot,
+        chat_id=chat_id,
+        photo=START_IMAGE,
+        parts=parts,
+        reply_markup=build_main_menu_keyboard(),
+    )
+
+
+async def send_demo_selection_menu(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+    parts: list[tuple[str, str | None]] = [
+        ("🎬 ", "fire_1"),
+        ("Jis plan ka demo dekhna hai, woh plan select karo. 👇\nजिस प्लान का डेमो देखना है, वह प्लान चुनें। 👇", None),
+    ]
+    await send_rich_message(
+        bot=context.bot,
+        chat_id=chat_id,
+        parts=parts,
+        reply_markup=build_main_demo_menu_keyboard(),
+    )
+
+
+# ==============================================================================
+# 5. PLAN PAGES (PLANS 1–15, PLAN 16 BUNDLE, PLAN 17 VIP GALLERY)
+# ==============================================================================
+
+async def open_plan_page(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int, plan_id: int) -> None:
+    plan = PLANS.get(plan_id)
+    if not plan:
+        await context.bot.send_message(chat_id=chat_id, text="Plan not found.")
+        return
+
+    if plan_id == 16:
+        await open_plan_16_selector(context, chat_id, user_id)
+        return
+
+    if plan_id == 17:
+        await open_plan_17_page(context, chat_id)
+        return
+
+    heading = to_bold_sans("PLAN DETAILS")
+    parts: list[tuple[str, str | None]] = [
+        ("💎 ", "diamond_2"),
+        (f"{heading}\n\n", None),
+        ("🛍 ", "bag_1"),
+        (f"Plan Name: {plan['name']}\n", None),
+        ("💰 ", "money_bag_1"),
+        (f"Price: ₹{plan['price']}\n", None),
+        ("🎬 ", "fire_2"),
+        (f"Videos in Pack: {plan['video_count']}\n", None),
+        ("⚡ ", "star_1"),
+        ("Delivery Time: Instantly\n\n", None),
+        ("⭐ ", "glow_star_1"),
+        ("Benefits:\n", None),
+        (f"{COMMON_BENEFITS}", None),
+    ]
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    text=f"BUY NOW (₹{plan['price']})",
+                    callback_data=f"pay_start:{plan_id}",
+                )
+            ],
+            [InlineKeyboardButton(text="🎬 DEMO", callback_data=f"demo_start:{plan_id}")],
+            [InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")],
+        ]
+    )
+
+    await send_rich_photo(
+        bot=context.bot,
+        chat_id=chat_id,
+        photo=str(plan["image"]),
+        parts=parts,
+        reply_markup=keyboard,
+    )
+
+
+# --- SPECIAL 16TH PLAN: BUY ANY 4 PACKS FOR ₹120 ---
+
+def eligible_bundle_plan_ids() -> list[int]:
+    return [
+        pid
+        for pid, p in PLANS.items()
+        if pid not in (16, 17) and int(p["price"]) < 60
+    ]
+
+
+def build_plan_16_keyboard(selected: list[int]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for pid in eligible_bundle_plan_ids():
+        p = PLANS[pid]
+        is_sel = pid in selected
+        marker = "✅ " if is_sel else "➕ "
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{marker}{p['name']} (₹{p['price']})",
+                    callback_data=f"p16_toggle:{pid}",
+                )
+            ]
+        )
+
+    if len(selected) == 4:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="🔓 CONTINUE TO PAYMENT (₹120)",
+                    callback_data="p16_continue",
+                )
+            ]
+        )
+    else:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"🔒 Select 4 Packs ({len(selected)}/4)",
+                    callback_data="p16_locked",
+                )
+            ]
+        )
+
+    rows.append([InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def open_plan_16_selector(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int) -> None:
+    update_user_state(user_id, bundle_selected=[])
+    plan16 = PLANS[16]
+    heading = to_bold_sans(str(plan16["name"]))
+    parts: list[tuple[str, str | None]] = [
+        ("👑 ", "crown_1"),
+        (f"{heading}\n\n", None),
+        ("💎 ", "diamond_3"),
+        ("Choose any 4 different plans priced below ₹60.\n", None),
+        ("Current Selection Count: 0/4\n", None),
+        ("CONTINUE TO PAYMENT will unlock once 4 packs are selected.", None),
+    ]
+    await send_rich_photo(
+        bot=context.bot,
+        chat_id=chat_id,
+        photo=str(plan16["image"]),
+        parts=parts,
+        reply_markup=build_plan_16_keyboard([]),
+    )
+
+
+async def handle_plan_16_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, data: str
+) -> None:
+    query = update.callback_query
+    user_id = query.from_user.id
+    chat_id = query.message.chat_id if query.message else update.effective_chat.id
+
+    if data == "p16_locked":
+        state = get_user_state(user_id)
+        cnt = len(state["bundle_selected"])
+        await query.answer(f"Select {4 - cnt} more eligible pack(s) to unlock.", show_alert=True)
+        return
+
+    if data.startswith("p16_toggle:"):
+        pid_str = data.split(":", 1)[1]
+        if not pid_str.isdigit():
+            await query.answer("Invalid selection.", show_alert=True)
+            return
+        pid = int(pid_str)
+        if pid not in eligible_bundle_plan_ids():
+            await query.answer("This plan is not eligible (must be under ₹60).", show_alert=True)
+            return
+
+        state = get_user_state(user_id)
+        selected = list(dict.fromkeys(state["bundle_selected"]))
+        if pid in selected:
+            selected.remove(pid)
+            await query.answer(f"Removed {PLANS[pid]['name']} ({len(selected)}/4)")
+        else:
+            if len(selected) >= 4:
+                await query.answer("You can select at most 4 packs. Deselect one first.", show_alert=True)
+                return
+            selected.append(pid)
+            await query.answer(f"Added {PLANS[pid]['name']} ({len(selected)}/4)")
+
+        update_user_state(user_id, bundle_selected=selected)
+        heading = to_bold_sans(str(PLANS[16]["name"]))
+        caption = (
+            f"👑 {heading}\n\n"
+            f"Select 4 different plans priced below ₹60.\n"
+            f"Current Selection Count: {len(selected)}/4"
+        )
+        if query.message:
+            try:
+                await query.message.edit_caption(
+                    caption=caption,
+                    reply_markup=build_plan_16_keyboard(selected),
+                )
+            except BadRequest:
+                pass
+        return
+
+    if data == "p16_continue":
+        state = get_user_state(user_id)
+        selected = list(dict.fromkeys(state["bundle_selected"]))
+        if len(selected) != 4:
+            await query.answer("Please select exactly 4 plans first.", show_alert=True)
+            return
+        await query.answer()
+        names_list = "\n".join(f"• {PLANS[p]['name']}" for p in selected)
+        summary_heading = to_bold_sans("SELECTED BUNDLE SUMMARY")
+        await send_rich_message(
+            bot=context.bot,
+            chat_id=chat_id,
+            parts=[
+                ("💎 ", "diamond_4"),
+                (f"{summary_heading}\n\n{names_list}\n\n", None),
+                ("💰 ", "money_bag_2"),
+                ("TOTAL AMOUNT: ₹120", None),
+            ],
+        )
+        await start_qr_payment(
+            context=context,
+            chat_id=chat_id,
+            user=query.from_user,
+            plan_id=16,
+            amount=int(PLANS[16]["price"]),
+            selected_plans=selected,
+        )
+
+
+# --- SPECIAL 17TH PLAN: ALL VIP PACK (IMGBB GALLERY) ---
+
+async def open_plan_17_page(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+    plan17 = PLANS[17]
+    heading = to_bold_sans(str(plan17["name"]))
+    parts: list[tuple[str, str | None]] = [
+        ("👑 ", "crown_2"),
+        (f"{heading}\n\n", None),
+        ("💰 ", "money_bag_3"),
+        (f"Price: ₹{plan17['price']}\n", None),
+        ("🖼 ", "diamond_5"),
+        (f"Gallery Preview: {len(VIP_IMAGES)} VIP Images Available\n", None),
+        ("⚡ ", "star_2"),
+        ("Delivery Time: Instantly\n\n", None),
+        ("⭐ ", "glow_star_1"),
+        (f"Benefits:\n{COMMON_BENEFITS}", None),
+    ]
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    text=f"BUY NOW (₹{plan17['price']})",
+                    callback_data="pay_start:17",
+                )
+            ],
+            [InlineKeyboardButton(text="🖼 OPEN VIP GALLERY", callback_data="vip_gal:0")],
+            [InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")],
+        ]
+    )
+    await send_rich_photo(
+        bot=context.bot,
+        chat_id=chat_id,
+        photo=str(plan17["image"]),
+        parts=parts,
+        reply_markup=keyboard,
+    )
+
+
+async def show_vip_gallery_image(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, index: int
+) -> None:
+    query = update.callback_query
+    chat_id = query.message.chat_id if query.message else update.effective_chat.id
+
+    if not VIP_IMAGES:
+        await query.answer("No VIP gallery images configured.", show_alert=True)
+        return
+
+    total = len(VIP_IMAGES)
+    safe_idx = index % total
+    img_url = VIP_IMAGES[safe_idx]
+    heading = to_bold_sans("ALL VIP PACK GALLERY")
+    caption = f"👑 {heading}\nImage {safe_idx + 1} of {total}"
+
+    nav_row = [
+        InlineKeyboardButton(text="◀️ Previous", callback_data=f"vip_gal:{(safe_idx - 1) % total}"),
+        InlineKeyboardButton(text="Next ▶️", callback_data=f"vip_gal:{(safe_idx + 1) % total}"),
+    ]
+    keyboard = InlineKeyboardMarkup(
+        [
+            nav_row,
+            [InlineKeyboardButton(text=f"BUY NOW (₹{PLANS[17]['price']})", callback_data="pay_start:17")],
+            [InlineKeyboardButton(text="◀️ BACK TO VIP PACK", callback_data="plan_open:17")],
+        ]
+    )
+
+    if query.message and query.message.photo:
         try:
-            await context.bot.send_message(chat_id=uid, text=broadcast_text, parse_mode="HTML")
-        except Exception:
+            await query.message.edit_media(
+                media=InputMediaPhoto(media=img_url, caption=caption),
+                reply_markup=keyboard,
+            )
+            await query.answer()
+            return
+        except TelegramError:
             pass
 
-async def admin_reject_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    admin_id = update.effective_user.id
-    if not is_admin(admin_id):
-        await query.answer("Unauthorized.", show_alert=True)
+    await context.bot.send_photo(
+        chat_id=chat_id,
+        photo=img_url,
+        caption=caption,
+        reply_markup=keyboard,
+    )
+    await query.answer()
+
+
+# ==============================================================================
+# 6. DEMO VIDEO SYSTEM (MEDIA GROUPS + NAVIGATION + POST-LAST-DEMO PROMPT)
+# ==============================================================================
+
+async def send_demo_video_item(
+    context: ContextTypes.DEFAULT_TYPE,
+    chat_id: int,
+    plan_id: int,
+    demo_index: int,
+) -> None:
+    plan = PLANS.get(plan_id)
+    if not plan:
+        return
+    demos: list[str] = list(plan.get("videos") or [])
+    total = len(demos)
+    if total == 0:
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=f"No demo videos configured for {plan['name']}.",
+        )
         return
 
-    order_id = query.data.replace("adm_rej_", "")
-    
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("SELECT user_id, status FROM orders WHERE order_id=?", (order_id,))
-    row = cursor.fetchone()
-    
-    if not row:
-        conn.close()
-        await query.answer("Order not found.", show_alert=True)
-        return
-        
-    user_id, status = row
-    if status != 'pending':
-        conn.close()
-        await query.answer(f"Order already processed ({status}).", show_alert=True)
-        return
-        
-    cursor.execute("UPDATE orders SET status='rejected' WHERE order_id=?", (order_id,))
-    conn.commit()
-    conn.close()
-    
-    await query.answer("Payment Rejected.")
-    await query.edit_message_caption(caption=query.message.caption + "\n\n<b>STATUS: REJECTED ❌</b>", parse_mode="HTML")
-    
-    try:
-        await context.bot.send_message(chat_id=user_id, text=get_config("rejection_message"), parse_mode="HTML")
-    except Exception as e:
-        logger.error(f"Failed to notify user {user_id}: {e}")
-
-# ==========================================
-# COMPREHENSIVE ADMIN PANEL (/admin)
-# ==========================================
-async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    if not is_admin(user_id):
-        await update.message.reply_text("Unauthorized.")
-        return
-
-    keyboard = [
-        [InlineKeyboardButton("📦 Manage Plans", callback_data="adm_plans")],
-        [InlineKeyboardButton("🎬 Manage Demos", callback_data="adm_demos")],
-        [InlineKeyboardButton("💳 Payment Settings", callback_data="adm_pay_settings")],
-        [InlineKeyboardButton("💬 Message Settings", callback_data="adm_msg_settings")],
-        [InlineKeyboardButton("📊 Statistics & Orders", callback_data="adm_stats")],
-        [InlineKeyboardButton("📢 Send Broadcast", callback_data="adm_broadcast")]
-    ]
-    await update.message.reply_text(
-        "🛠 <b>ADMIN CONTROL PANEL</b> 🛠\n\nChoose a category to manage:",
-        reply_markup=InlineKeyboardMarkup(keyboard),
-        parse_mode="HTML"
+    current_num = demo_index + 1
+    video_url = demos[demo_index]
+    caption = (
+        f"Plan Name: {plan['name']}\n"
+        f"Total Available Demo Videos: {total}\n"
+        f"Currently Watching: Demo {current_num}/{total}"
     )
 
-async def admin_callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    user_id = update.effective_user.id
-    if not is_admin(user_id):
-        await query.answer("Unauthorized.", show_alert=True)
-        return
-
-    data = query.data
-    if data == "adm_main":
-        await query.answer()
-        keyboard = [
-            [InlineKeyboardButton("📦 Manage Plans", callback_data="adm_plans")],
-            [InlineKeyboardButton("🎬 Manage Demos", callback_data="adm_demos")],
-            [InlineKeyboardButton("💳 Payment Settings", callback_data="adm_pay_settings")],
-            [InlineKeyboardButton("💬 Message Settings", callback_data="adm_msg_settings")],
-            [InlineKeyboardButton("📊 Statistics & Orders", callback_data="adm_stats")],
-            [InlineKeyboardButton("📢 Send Broadcast", callback_data="adm_broadcast")]
+    if demo_index == 0:
+        nav_row = [
+            InlineKeyboardButton(text="NEXT DEMO ▶️", callback_data=f"demo_step:{plan_id}:1"),
+            InlineKeyboardButton(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}"),
         ]
-        await query.message.edit_text("🛠 <b>ADMIN CONTROL PANEL</b> 🛠\n\nChoose a category to manage:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-    elif data == "adm_plans":
-        await query.answer()
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("SELECT plan_id, name, price, is_active FROM plans ORDER BY slot_index ASC")
-        plans = cursor.fetchall()
-        conn.close()
-
-        keyboard = []
-        for pid, name, price, active in plans:
-            status = "🟢" if active == 1 else "🔴"
-            keyboard.append([InlineKeyboardButton(f"{status} {name} (₹{price})", callback_data=f"adm_editplan_{pid}")])
-        keyboard.append([InlineKeyboardButton("🔵 Back to Admin", callback_data="adm_main")])
-        
-        await query.message.edit_text("📦 <b>Manage Plans</b>\nSelect a plan to edit:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-    elif data.startswith("adm_editplan_"):
-        await query.answer()
-        plan_id = data.replace("adm_editplan_", "")
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("SELECT name, price, original_price, caption, join_link, is_active FROM plans WHERE plan_id=?", (plan_id,))
-        p = cursor.fetchone()
-        conn.close()
-
-        name, price, orig_price, caption, link, active = p
-        context.user_data["editing_plan"] = plan_id
-
-        text = (
-            f"📦 <b>Editing Plan: {name}</b>\n\n"
-            f"💰 Price: ₹{price} (Orig: ₹{orig_price})\n"
-            f"🔗 Link: {link}\n"
-            f"⚡ Active: {'Yes' if active==1 else 'No'}\n\n"
-            f"Caption:\n{caption}\n\n"
-            "Send new details using command format:\n"
-            "<code>/setplanname Name</code>\n"
-            "<code>/setplanprice Price OrigPrice</code>\n"
-            "<code>/setplánlink https://...</code>\n"
-            "<code>/setplancaption Your caption...</code>"
-        )
-        keyboard = [
-            [InlineKeyboardButton("🔄 Toggle Active Status", callback_data=f"adm_toggle_{plan_id}")],
-            [InlineKeyboardButton("🔙 Back to Plans", callback_data="adm_plans")]
+    else:
+        nav_row = [
+            InlineKeyboardButton(text="◀️ PREVIOUS DEMO", callback_data=f"demo_step:{plan_id}:{demo_index - 1}"),
+            InlineKeyboardButton(text="NEXT DEMO ▶️", callback_data=f"demo_step:{plan_id}:{demo_index + 1}"),
+            InlineKeyboardButton(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}"),
         ]
-        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
 
-    elif data.startswith("adm_toggle_"):
-        plan_id = data.replace("adm_toggle_", "")
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("SELECT is_active FROM plans WHERE plan_id=?", (plan_id,))
-        current = cursor.fetchone()[0]
-        new_val = 0 if current == 1 else 1
-        cursor.execute("UPDATE plans SET is_active=? WHERE plan_id=?", (new_val, plan_id))
-        conn.commit()
-        conn.close()
-        await query.answer(f"Plan status updated to {'Active' if new_val==1 else 'Inactive'}")
-        # Refresh view
-        query.data = f"adm_editplan_{plan_id}"
-        await admin_callback_router(update, context)
-
-    elif data == "adm_demos":
-        await query.answer()
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("SELECT plan_id, name FROM plans ORDER BY slot_index ASC")
-        plans = cursor.fetchall()
-        conn.close()
-
-        keyboard = []
-        for pid, name in plans:
-            keyboard.append([InlineKeyboardButton(f"🎬 Demos for {name}", callback_data=f"adm_demolist_{pid}")])
-        keyboard.append([InlineKeyboardButton("🔵 Back to Admin", callback_data="adm_main")])
-        await query.message.edit_text("🎬 <b>Manage Demos</b>\nSelect a plan to manage demo videos:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-    elif data.startswith("adm_demolist_"):
-        await query.answer()
-        plan_id = data.replace("adm_demolist_", "")
-        context.user_data["managing_demos_plan"] = plan_id
-        
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, file_id FROM demos WHERE plan_id=?", (plan_id,))
-        demos = cursor.fetchall()
-        conn.close()
-
-        text = f"🎬 <b>Demos for {plan_id}</b>\nCurrent Demos: {len(demos)}\n\nTo add a demo, simply forward or send a video file to this chat while managing this plan."
-        keyboard = []
-        for did, fid in demos:
-            keyboard.append([InlineKeyboardButton(f"❌ Remove Demo #{did}", callback_data=f"adm_deldemo_{did}_{plan_id}")])
-        keyboard.append([InlineKeyboardButton("🔙 Back to Demos", callback_data="adm_demos")])
-        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-    elif data.startswith("adm_deldemo_"):
-        parts = data.replace("adm_deldemo_", "").split("_")
-        did, plan_id = parts[0], parts[1]
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM demos WHERE id=?", (did,))
-        conn.commit()
-        conn.close()
-        await query.answer("Demo removed successfully!")
-        query.data = f"adm_demolist_{plan_id}"
-        await admin_callback_router(update, context)
-
-    elif data == "adm_pay_settings":
-        await query.answer()
-        upi = get_config("upi_id")
-        payee = get_config("payee_name")
-        text = (
-            "💳 <b>Payment Settings</b>\n\n"
-            f"Current UPI ID: <code>{upi}</code>\n"
-            f"Payee Name: {payee}\n\n"
-            "To update UPI, use command:\n"
-            "<code>/setupi newupi@handle Payee Name</code>"
-        )
-        keyboard = [[InlineKeyboardButton("🔵 Back to Admin", callback_data="adm_main")]]
-        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-    elif data == "adm_msg_settings":
-        await query.answer()
-        text = (
-            "💬 <b>Message Settings</b>\n\n"
-            "To update messages, use:\n"
-            "<code>/setstartmessage Your message...</code>\n"
-            "<code>/sethowtousemessage Your message...</code>\n"
-            "<code>/setsuccessmessage Your message...</code>\n"
-            "<code>/setrejectionmessage Your message...</code>"
-        )
-        keyboard = [[InlineKeyboardButton("🔵 Back to Admin", callback_data="adm_main")]]
-        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-    elif data == "adm_stats":
-        await query.answer()
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM users")
-        total_users = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT COUNT(*) FROM orders")
-        total_orders = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT COUNT(*) FROM orders WHERE status='pending'")
-        pending_orders = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT COUNT(*) FROM orders WHERE status='approved'")
-        approved_orders = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT COUNT(*) FROM orders WHERE status='rejected'")
-        rejected_orders = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT SUM(price) FROM orders WHERE status='approved'")
-        revenue = cursor.fetchone()[0] or 0.0
-        conn.close()
-
-        stats_text = (
-            "📊 <b>BOT STATISTICS & ORDERS</b> 📊\n\n"
-            f"👥 Total Users: {total_users}\n"
-            f"📦 Total Orders: {total_orders}\n"
-            f"⏳ Pending Orders: {pending_orders}\n"
-            f"✅ Approved Orders: {approved_orders}\n"
-            f"❌ Rejected Orders: {rejected_orders}\n"
-            f"💵 Total Approved Revenue: ₹{revenue}"
-        )
-        keyboard = [[InlineKeyboardButton("🔵 Back to Admin", callback_data="adm_main")]]
-        await query.message.edit_text(stats_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-    elif data == "adm_broadcast":
-        await query.answer()
-        context.user_data["awaiting_broadcast"] = True
-        keyboard = [[InlineKeyboardButton("🔙 Cancel", callback_data="adm_main")]]
-        await query.message.edit_text("📢 <b>Broadcast Mode</b>\n\nSend the message (text, photo, or video) you want to broadcast to all registered users.", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-# Handle incoming media for demos or broadcast
-async def admin_media_or_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    if not is_admin(user_id):
-        return
-
-    # Check for demo video upload
-    if "managing_demos_plan" in context.user_data and update.message.video:
-        plan_id = context.user_data["managing_demos_plan"]
-        file_id = update.message.video.file_id
-        
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("INSERT INTO demos (plan_id, file_id) VALUES (?, ?)", (plan_id, file_id))
-        conn.commit()
-        conn.close()
-        
-        await update.message.reply_text("✅ Demo video has been saved successfully!")
-        return
-
-    # Check for broadcast
-    if context.user_data.get("awaiting_broadcast"):
-        context.user_data.pop("awaiting_broadcast")
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("SELECT user_id FROM users")
-        users = cursor.fetchall()
-        conn.close()
-
-        success, failed = 0, 0
-        for (uid,) in users:
-            try:
-                await update.message.copy(chat_id=uid)
-                success += 1
-            except Exception:
-                failed += 1
-
-        await update.message.reply_text(f"✅ <b>Broadcast Completed!</b>\nSuccess: {success}\nFailed: {failed}", parse_mode="HTML")
-        return
-
-# Admin Command Helpers
-async def cmd_setupi(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id):
-        return
-    args = context.args
-    if len(args) < 2:
-        await update.message.reply_text("Usage: /setupi upi_id@handle Payee Name")
-        return
-    upi = args[0]
-    payee = " ".join(args[1:])
-    set_config("upi_id", upi)
-    set_config("payee_name", payee)
-    await update.message.reply_text(f"✅ Payment settings updated!\nUPI: {upi}\nPayee: {payee}")
-
-async def cmd_setplanname(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id) or "editing_plan" not in context.user_data:
-        return
-    plan_id = context.user_data["editing_plan"]
-    name = " ".join(context.args)
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("UPDATE plans SET name=? WHERE plan_id=?", (name, plan_id))
-    conn.commit()
-    conn.close()
-    await update.message.reply_text(f"✅ Plan name updated to: {name}")
-
-async def cmd_setplanprice(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id) or "editing_plan" not in context.user_data:
-        return
-    plan_id = context.user_data["editing_plan"]
-    if len(context.args) < 2:
-        await update.message.reply_text("Usage: /setplanprice price original_price")
-        return
+    # Send the video via media group as required while attaching navigation buttons right below
     try:
-        price = float(context.args[0])
-        orig = float(context.args[1])
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("UPDATE plans SET price=?, original_price=? WHERE plan_id=?", (price, orig, plan_id))
-        conn.commit()
+        await context.bot.send_media_group(
+            chat_id=chat_id,
+            media=[InputMediaVideo(media=video_url, caption=caption)],
+        )
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=f"Demo {current_num}/{total} — {plan['name']}",
+            reply_markup=InlineKeyboardMarkup([nav_row]),
+        )
+    except TelegramError as exc:
+        logger.error("Error sending demo %d for plan %s: %s", current_num, plan_id, exc)
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=f"Unable to load Demo {current_num}/{total} for {plan['name']}. Please try again.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")]]),
+        )
+
+
+async def handle_demo_step(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, plan_id: int, target_index: int
+) -> None:
+    query = update.callback_query
+    chat_id = query.message.chat_id if query.message else update.effective_chat.id
+    plan = PLANS.get(plan_id)
+    if not plan:
+        await query.answer("Plan not found.", show_alert=True)
+        return
+
+    demos: list[str] = list(plan.get("videos") or [])
+    if target_index < 0:
+        target_index = 0
+
+    if target_index >= len(demos):
+        await query.answer()
+        end_msg = (
+            f"Oops! Demos are over for {plan['name']}.\n"
+            f"Please purchase this plan to see the complete content.\n"
+            f"Thank you for choosing our bot!"
+        )
+        keyboard = InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton(text=f"BUY NOW (₹{plan['price']})", callback_data=f"pay_start:{plan_id}")],
+                [InlineKeyboardButton(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")],
+            ]
+        )
+        await context.bot.send_message(chat_id=chat_id, text=end_msg, reply_markup=keyboard)
+        return
+
+    await query.answer()
+    await send_demo_video_item(context=context, chat_id=chat_id, plan_id=plan_id, demo_index=target_index)
+
+
+# ==============================================================================
+# 7. QR PAYMENT & SCREENSHOT VERIFICATION SYSTEM
+# ==============================================================================
+
+async def start_qr_payment(
+    context: ContextTypes.DEFAULT_TYPE,
+    chat_id: int,
+    user: Any,
+    plan_id: int,
+    amount: int,
+    selected_plans: list[int] | None = None,
+) -> None:
+    upsert_user(user)
+    user_display = user.full_name or user.first_name or f"User {user.id}"
+    loading_msg = await context.bot.send_message(
+        chat_id=chat_id,
+        text=f"Generating QR (₹{amount}) for {user_display}...",
+    )
+    await asyncio.sleep(0.6)
+    for dots in (".", "..", "..."):
+        try:
+            await loading_msg.edit_text(f"Generating QR (₹{amount}) for {user_display}{dots}")
+        except TelegramError:
+            pass
+        await asyncio.sleep(0.25)
+
+    current_upi = get_current_upi()
+    trx_id = create_transaction(
+        user_id=user.id,
+        plan_id=plan_id,
+        amount=amount,
+        upi_id=current_upi,
+        selected_plans=selected_plans,
+    )
+    update_user_state(user.id, mode="awaiting_screenshot", active_trx_id=trx_id)
+
+    try:
+        await loading_msg.delete()
+    except TelegramError:
+        pass
+
+    plan_label = str(PLANS[plan_id]["name"])
+    if plan_id == 16 and selected_plans:
+        picked_names = ", ".join(PLANS[p]["name"] for p in selected_plans)
+        plan_label = f"{plan_label} [{picked_names}]"
+
+    qr_buf = generate_upi_qr_buffer(
+        upi_id=current_upi,
+        payee_name=UPI_PAYEE_NAME,
+        amount=amount,
+        trx_id=trx_id,
+    )
+
+    heading = to_bold_sans("PAYMENT PAGE")
+    parts: list[tuple[str, str | None]] = [
+        ("💳 ", "card_1"),
+        (f"{heading}\n", None),
+        ("💰 ", "money_bag_1"),
+        (f"Amount - ₹{amount}\n", None),
+        ("🛍 ", "bag_1"),
+        (f"Plan Name - {plan_label}\n", None),
+        ("🪙 ", "coin_1"),
+        (f"UPI ID - {current_upi}\n", None),
+        ("👤 ", "diamond_1"),
+        (f"Name - {user_display}\n", None),
+        ("⭐ ", "star_1"),
+        (f"TRX ID - {trx_id}\n\n", None),
+        (
+            "Instructions 👇🏻\n"
+            "1. Scan the QR code.\n"
+            "2. Pay the required amount.\n"
+            "3. Take a screenshot of the payment.\n"
+            "4. Click on Verify My Payment.\n"
+            "5. Upload your payment screenshot.",
+            None,
+        ),
+    ]
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton(text="✅ Verify My Payment", callback_data=f"pay_verify:{trx_id}")],
+            [InlineKeyboardButton(text="❌ Cancel Purchase", callback_data=f"pay_cancel:{trx_id}")],
+        ]
+    )
+
+    await send_rich_photo(
+        bot=context.bot,
+        chat_id=chat_id,
+        photo=qr_buf,
+        parts=parts,
+        reply_markup=keyboard,
+    )
+
+
+async def handle_verify_button(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, trx_id: str
+) -> None:
+    query = update.callback_query
+    user_id = query.from_user.id
+    chat_id = query.message.chat_id if query.message else update.effective_chat.id
+
+    conn = get_db_connection()
+    try:
+        row = conn.execute(
+            "SELECT trx_id, user_id, status FROM transactions WHERE trx_id = ?",
+            (trx_id,),
+        ).fetchone()
+    finally:
         conn.close()
-        await update.message.reply_text(f"✅ Price updated to ₹{price} (Original: ₹{orig})")
-    except ValueError:
-        await update.message.reply_text("Invalid number format.")
 
-async def cmd_setplánlink(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id) or "editing_plan" not in context.user_data:
+    if not row or row["user_id"] != user_id:
+        await query.answer("Transaction not found.", show_alert=True)
         return
-    plan_id = context.user_data["editing_plan"]
-    link = " ".join(context.args)
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("UPDATE plans SET join_link=? WHERE plan_id=?", (link, plan_id))
-    conn.commit()
-    conn.close()
-    await update.message.reply_text(f"✅ Join link updated to: {link}")
 
-async def cmd_setplancaption(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id) or "editing_plan" not in context.user_data:
+    if row["status"] in ("SUBMITTED", "APPROVED", "REJECTED"):
+        await query.answer(f"Payment is already {row['status'].lower()}.", show_alert=True)
         return
-    plan_id = context.user_data["editing_plan"]
-    caption = " ".join(context.args)
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("UPDATE plans SET caption=? WHERE plan_id=?", (caption, plan_id))
-    conn.commit()
-    conn.close()
-    await update.message.reply_text("✅ Plan caption updated successfully!")
 
-async def cmd_setmsg(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id):
-        return
-    command = update.message.text.split()[0][1:]
-    text = update.message.text[len(command)+2:].strip()
-    
-    key_map = {
-        "setstartmessage": "start_message",
-        "sethowtousemessage": "how_to_use",
-        "setsuccessmessage": "success_message",
-        "setrejectionmessage": "rejection_message"
-    }
-    if command in key_map:
-        set_config(key_map[command], text)
-        await update.message.reply_text("✅ Message configuration updated successfully!")
+    update_user_state(user_id, mode="awaiting_screenshot", active_trx_id=trx_id)
+    await query.answer()
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text="Please upload your payment screenshot. Make sure the screenshot is clear and readable.",
+    )
 
-# ==========================================
-# MAIN APPLICATION SETUP
-# ==========================================
-def main():
-    if not BOT_TOKEN:
-        logger.error("BOT_TOKEN is missing in environment variables!")
+
+async def handle_cancel_purchase(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, trx_id: str
+) -> None:
+    query = update.callback_query
+    user_id = query.from_user.id
+    chat_id = query.message.chat_id if query.message else update.effective_chat.id
+
+    cancel_transaction(trx_id, user_id)
+    state = get_user_state(user_id)
+    if state["active_trx_id"] == trx_id:
+        update_user_state(user_id, mode=None, active_trx_id=None)
+
+    await query.answer("Purchase cancelled.")
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=f"Transaction {trx_id} has been cancelled.",
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")]]
+        ),
+    )
+
+
+async def handle_payment_screenshot_message(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or not message.photo:
         return
+
+    upsert_user(user)
+    state = get_user_state(user.id)
+    trx_id = state.get("active_trx_id")
+    if not trx_id:
+        await message.reply_text("Please click BUY NOW on a plan first to generate a QR code and TRX ID.")
+        return
+
+    photo_file_id = message.photo[-1].file_id
+    ok, reason = attach_transaction_screenshot(trx_id, user.id, photo_file_id)
+    if not ok:
+        await message.reply_text(reason)
+        return
+
+    update_user_state(user.id, mode=None, active_trx_id=None)
+
+    conn = get_db_connection()
+    try:
+        tx = conn.execute(
+            "SELECT * FROM transactions WHERE trx_id = ?", (trx_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not tx:
+        return
+
+    plan_id = int(tx["plan_id"])
+    plan_name = str(PLANS.get(plan_id, {}).get("name", f"Plan {plan_id}"))
+    if plan_id == 16 and tx["selected_plans_json"]:
+        try:
+            sel_ids = json.loads(tx["selected_plans_json"])
+            if sel_ids:
+                plan_name = f"{plan_name} ({', '.join(PLANS[i]['name'] for i in sel_ids if i in PLANS)})"
+        except json.JSONDecodeError:
+            pass
+
+    user_handle = f"@{user.username}" if user.username else "No username"
+    user_details = f"{user.id} / {user_handle} ({user.full_name})"
+    sub_time = tx["submitted_at"] or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    await message.reply_text(
+        "Your screenshot has been received successfully. Please wait 5–10 minutes while our admin checks your payment."
+    )
+
+    heading = to_bold_sans("PAYMENT RECEIVED")
+    admin_parts: list[tuple[str, str | None]] = [
+        ("💳 ", "card_2"),
+        (f"{heading}\n", None),
+        ("💰 ", "money_bag_1"),
+        (f"Amount - ₹{tx['amount']}\n", None),
+        ("🛍 ", "bag_2"),
+        (f"Plan Name - {plan_name}\n", None),
+        ("👤 ", "diamond_2"),
+        (f"User ID / Username - {user_details}\n", None),
+        ("🕒 ", "star_2"),
+        (f"Time of Submission - {sub_time}\n", None),
+        ("🔢 ", "coin_2"),
+        (f"TRX ID - {trx_id}", None),
+    ]
+
+    admin_kb = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(text="✅ APPROVE", callback_data=f"adm_approve:{trx_id}"),
+                InlineKeyboardButton(text="❌ REJECT", callback_data=f"adm_reject:{trx_id}"),
+            ]
+        ]
+    )
+
+    for admin_id in ADMIN_IDS:
+        try:
+            await send_rich_photo(
+                bot=context.bot,
+                chat_id=admin_id,
+                photo=photo_file_id,
+                parts=admin_parts,
+                reply_markup=admin_kb,
+            )
+        except TelegramError as exc:
+            logger.error("Failed to notify admin %s for TRX %s: %s", admin_id, trx_id, exc)
+
+
+# ==============================================================================
+# 8. ADMIN APPROVAL, REJECTION & PURCHASE ANNOUNCEMENTS
+# ==============================================================================
+
+async def handle_admin_payment_decision(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, decision: str, trx_id: str
+) -> None:
+    query = update.callback_query
+    admin_user = query.from_user
+
+    if admin_user.id not in ADMIN_IDS:
+        await query.answer("Unauthorized: Admins only.", show_alert=True)
+        return
+
+    processed_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_db_connection()
+    try:
+        tx = conn.execute(
+            "SELECT * FROM transactions WHERE trx_id = ?", (trx_id,)
+        ).fetchone()
+        if not tx:
+            await query.answer("Transaction not found.", show_alert=True)
+            return
+
+        if tx["status"] != "SUBMITTED":
+            await query.answer(f"Already processed ({tx['status']}).", show_alert=True)
+            return
+
+        buyer_id = int(tx["user_id"])
+        plan_id = int(tx["plan_id"])
+        amount = int(tx["amount"])
+        screenshot_id = tx["screenshot_file_id"]
+        created_at = tx["created_at"]
+
+        if decision == "approve":
+            cur = conn.execute(
+                """
+                UPDATE transactions
+                SET status = 'APPROVED', processed_at = ?, processed_by = ?
+                WHERE trx_id = ? AND status = 'SUBMITTED'
+                """,
+                (processed_iso, admin_user.id, trx_id),
+            )
+            if cur.rowcount == 0:
+                await query.answer("Already approved by another action.", show_alert=True)
+                return
+
+            plans_to_grant: list[int] = [plan_id]
+            if plan_id == 16 and tx["selected_plans_json"]:
+                try:
+                    sel = json.loads(tx["selected_plans_json"])
+                    if isinstance(sel, list) and sel:
+                        plans_to_grant = [int(x) for x in sel if int(x) in PLANS]
+                except json.JSONDecodeError:
+                    pass
+
+            for pid in plans_to_grant:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO purchased_plans (user_id, plan_id, trx_id, granted_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (buyer_id, pid, trx_id, processed_iso),
+                )
+
+            buyer_row = conn.execute(
+                "SELECT opted_in_announcements, share_screenshot_publicly FROM users WHERE user_id = ?",
+                (buyer_id,),
+            ).fetchone()
+            share_public = bool(buyer_row and buyer_row["share_screenshot_publicly"])
+
+            recipients = conn.execute(
+                "SELECT user_id FROM users WHERE opted_in_announcements = 1"
+            ).fetchall()
+            recipient_ids = [int(r["user_id"]) for r in recipients]
+            conn.commit()
+        else:
+            cur = conn.execute(
+                """
+                UPDATE transactions
+                SET status = 'REJECTED', processed_at = ?, processed_by = ?
+                WHERE trx_id = ? AND status = 'SUBMITTED'
+                """,
+                (processed_iso, admin_user.id, trx_id),
+            )
+            if cur.rowcount == 0:
+                await query.answer("Already processed.", show_alert=True)
+                return
+            conn.commit()
+            plans_to_grant = []
+            share_public = False
+            recipient_ids = []
+    finally:
+        conn.close()
+
+    if decision == "reject":
+        await query.answer("Payment rejected.")
+        if query.message:
+            try:
+                await query.message.edit_caption(
+                    caption=f"{query.message.caption or ''}\n\n❌ REJECTED (TRX: {trx_id})"
+                )
+            except BadRequest:
+                pass
+        try:
+            await context.bot.send_message(
+                chat_id=buyer_id,
+                text=(
+                    f"Your payment for TRX ID {trx_id} has been rejected. "
+                    "Please contact support if you believe there has been a mistake."
+                ),
+            )
+        except TelegramError as exc:
+            logger.error("Failed to notify buyer %s of rejection: %s", buyer_id, exc)
+        return
+
+    await query.answer("Payment approved & access delivered.")
+    if query.message:
+        try:
+            await query.message.edit_caption(
+                caption=f"{query.message.caption or ''}\n\n✅ APPROVED (TRX: {trx_id})"
+            )
+        except BadRequest:
+            pass
+
+    plan_obj = PLANS.get(plan_id, {})
+    plan_display_name = str(plan_obj.get("name", f"Plan {plan_id}"))
+    join_buttons: list[list[InlineKeyboardButton]] = []
+    for pid in plans_to_grant:
+        p_info = PLANS.get(pid)
+        if p_info and p_info.get("channel_link"):
+            label = (
+                f"JOIN NOW ({p_info['name']})"
+                if len(plans_to_grant) > 1
+                else "JOIN NOW"
+            )
+            join_buttons.append([InlineKeyboardButton(text=label, url=str(p_info["channel_link"]))])
+
+    success_heading = to_bold_sans("PAYMENT SUCCESSFUL")
+    buyer_parts: list[tuple[str, str | None]] = [
+        ("🎉 ", "boom_1"),
+        (f"{success_heading}\n\n", None),
+        (
+            f"Congratulations! Your payment for {plan_display_name} has been approved. "
+            "Click the button below to join your channel.",
+            None,
+        ),
+    ]
+    try:
+        await send_rich_message(
+            bot=context.bot,
+            chat_id=buyer_id,
+            parts=buyer_parts,
+            reply_markup=InlineKeyboardMarkup(join_buttons) if join_buttons else None,
+        )
+    except TelegramError as exc:
+        logger.error("Failed to send approval message to buyer %s: %s", buyer_id, exc)
+
+    # Purchase Announcements
+    delivery_time_str = format_elapsed_delivery(created_at, processed_iso)
+    ann_parts: list[tuple[str, str | None]] = [
+        ("🔥 ", "fire_3"),
+        ("Our new user purchased a plan just now! Check it out.\n", None),
+        ("🛍 ", "bag_1"),
+        (f"Plan Name - {plan_display_name}\n", None),
+        ("💰 ", "money_bag_2"),
+        (f"Price - ₹{amount}\n", None),
+        ("⚡ ", "star_3"),
+        (f"Delivered In - {delivery_time_str}", None),
+    ]
+    check_plans_kb = InlineKeyboardMarkup(
+        [[InlineKeyboardButton(text="CHECK PLANS", callback_data="menu_check_plans")]]
+    )
+
+    for uid in recipient_ids:
+        for attempt in range(3):
+            try:
+                if share_public and screenshot_id:
+                    await send_rich_photo(
+                        bot=context.bot,
+                        chat_id=uid,
+                        photo=screenshot_id,
+                        parts=ann_parts,
+                        reply_markup=check_plans_kb,
+                    )
+                else:
+                    await send_rich_message(
+                        bot=context.bot,
+                        chat_id=uid,
+                        parts=ann_parts,
+                        reply_markup=check_plans_kb,
+                    )
+                break
+            except RetryAfter as ra:
+                await asyncio.sleep(float(ra.retry_after) + 0.5)
+            except (Forbidden, BadRequest):
+                break
+            except TelegramError as exc:
+                logger.warning("Announcement error for user %s (attempt %d): %s", uid, attempt + 1, exc)
+                await asyncio.sleep(0.5)
+        await asyncio.sleep(0.04)
+
+
+# ==============================================================================
+# 9. PROFILE, PROOFS, SUPPORT & DEMO DETECTION
+# ==============================================================================
+
+async def send_user_profile(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user: Any) -> None:
+    upsert_user(user)
+    conn = get_db_connection()
+    try:
+        u_row = conn.execute(
+            "SELECT * FROM users WHERE user_id = ?", (user.id,)
+        ).fetchone()
+        approved_txs = conn.execute(
+            "SELECT trx_id, plan_id, amount, selected_plans_json, processed_at FROM transactions WHERE user_id = ? AND status = 'APPROVED' ORDER BY processed_at DESC",
+            (user.id,),
+        ).fetchall()
+        latest_tx = conn.execute(
+            "SELECT trx_id, plan_id, amount, status, submitted_at, created_at FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1",
+            (user.id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    reg_date = u_row["registered_at"] if u_row else "N/A"
+    total_purchases = len(approved_txs)
+
+    purchased_names: list[str] = []
+    for row in approved_txs:
+        pid = int(row["plan_id"])
+        if pid == 16 and row["selected_plans_json"]:
+            try:
+                sel = json.loads(row["selected_plans_json"])
+                for sp in sel:
+                    if int(sp) in PLANS:
+                        purchased_names.append(str(PLANS[int(sp)]["name"]))
+            except json.JSONDecodeError:
+                pass
+        elif pid in PLANS:
+            purchased_names.append(str(PLANS[pid]["name"]))
+
+    unique_purchased = list(dict.fromkeys(purchased_names))
+    purchased_text = ", ".join(unique_purchased) if unique_purchased else "None yet"
+
+    if latest_tx:
+        latest_status = f"{latest_tx['status']} (TRX {latest_tx['trx_id']}, ₹{latest_tx['amount']})"
+    else:
+        latest_status = "No transactions yet"
+
+    heading = to_bold_sans("MY PROFILE")
+    username_str = f"@{user.username}" if user.username else "Not set"
+    parts: list[tuple[str, str | None]] = [
+        ("💎 ", "diamond_6"),
+        (f"{heading}\n\n", None),
+        ("👤 ", "star_1"),
+        (f"User Name: {user.full_name or user.first_name or 'User'}\n", None),
+        ("🆔 ", "coin_1"),
+        (f"Telegram User ID: {user.id}\n", None),
+        ("🔗 ", "star_2"),
+        (f"Username: {username_str}\n", None),
+        ("📅 ", "star_3"),
+        (f"Registration Date: {reg_date}\n", None),
+        ("💰 ", "money_bag_1"),
+        (f"Total Successful Purchases: {total_purchases}\n", None),
+        ("🛍 ", "bag_1"),
+        (f"Purchased Plans: {purchased_text}\n", None),
+        ("📊 ", "chart_up_1"),
+        (f"Payment Status: {latest_status}", None),
+    ]
+
+    await send_rich_message(
+        bot=context.bot,
+        chat_id=chat_id,
+        parts=parts,
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")]]
+        ),
+    )
+
+
+# ==============================================================================
+# 10. ADMIN PANEL, BROADCAST & RECURRING 2-HOUR PROMO CAMPAIGN
+# ==============================================================================
+
+async def deliver_message_with_retry(
+    bot: Any,
+    target_chat_id: int,
+    source_chat_id: int,
+    source_message_id: int,
+    max_retries: int = 3,
+) -> tuple[bool, str | None]:
+    for attempt in range(max_retries):
+        try:
+            await bot.copy_message(
+                chat_id=target_chat_id,
+                from_chat_id=source_chat_id,
+                message_id=source_message_id,
+            )
+            return True, None
+        except RetryAfter as ra:
+            wait_sec = float(ra.retry_after) + 0.5
+            logger.warning("Rate limited while sending to %s; sleeping %.1fs", target_chat_id, wait_sec)
+            await asyncio.sleep(wait_sec)
+        except (Forbidden, BadRequest) as exc:
+            return False, str(exc)
+        except TelegramError as exc:
+            if attempt == max_retries - 1:
+                return False, str(exc)
+            await asyncio.sleep(0.5 * (attempt + 1))
+    return False, "Max retries exceeded"
+
+
+async def execute_broadcast(
+    context: ContextTypes.DEFAULT_TYPE,
+    admin_id: int,
+    source_chat_id: int,
+    source_message_id: int,
+) -> None:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_db_connection()
+    try:
+        users = conn.execute(
+            "SELECT user_id FROM users WHERE opted_in_broadcasts = 1 ORDER BY user_id ASC"
+        ).fetchall()
+        user_ids = [int(r["user_id"]) for r in users]
+        cur = conn.execute(
+            """
+            INSERT INTO broadcasts (admin_id, source_chat_id, source_message_id, total_users, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (admin_id, source_chat_id, source_message_id, len(user_ids), now_iso),
+        )
+        broadcast_id = int(cur.lastrowid)
+        conn.commit()
+    finally:
+        conn.close()
+
+    status_msg = await context.bot.send_message(
+        chat_id=admin_id,
+        text=f"Broadcast started for {len(user_ids)} opted-in users...",
+    )
+
+    delivered = 0
+    failed = 0
+    processed = 0
+
+    for uid in user_ids:
+        conn = get_db_connection()
+        try:
+            already = conn.execute(
+                "SELECT status FROM broadcast_logs WHERE broadcast_id = ? AND user_id = ?",
+                (broadcast_id, uid),
+            ).fetchone()
+            if already:
+                if already["status"] == "DELIVERED":
+                    delivered += 1
+                else:
+                    failed += 1
+                processed += 1
+                continue
+        finally:
+            conn.close()
+
+        ok, err_detail = await deliver_message_with_retry(
+            bot=context.bot,
+            target_chat_id=uid,
+            source_chat_id=source_chat_id,
+            source_message_id=source_message_id,
+        )
+        processed += 1
+        log_status = "DELIVERED" if ok else "FAILED"
+        if ok:
+            delivered += 1
+        else:
+            failed += 1
+
+        conn = get_db_connection()
+        try:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO broadcast_logs (broadcast_id, user_id, status, error_detail, logged_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (broadcast_id, uid, log_status, err_detail, datetime.now(timezone.utc).isoformat()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        await asyncio.sleep(0.04)
+
+    done_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            UPDATE broadcasts
+            SET delivered_count = ?, failed_count = ?, completed_at = ?
+            WHERE broadcast_id = ?
+            """,
+            (delivered, failed, done_iso, broadcast_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    report_heading = to_bold_sans("BROADCAST REPORT")
+    report_text = (
+        f"{report_heading}\n\n"
+        f"Total Registered Users: {len(user_ids)}\n"
+        f"Successfully Delivered: {delivered}\n"
+        f"Failed Deliveries: {failed}\n"
+        f"Total Processed: {processed}"
+    )
+    try:
+        await status_msg.edit_text(report_text)
+    except TelegramError:
+        await context.bot.send_message(chat_id=admin_id, text=report_text)
+
+
+async def promo_tick_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Periodic job running every 2 hours while promo campaign is active."""
+    conn = get_db_connection()
+    try:
+        promo = conn.execute("SELECT * FROM promo_config WHERE id = 1").fetchone()
+        if not promo or not promo["is_running"]:
+            return
+        src_chat = promo["source_chat_id"]
+        src_msg = promo["source_message_id"]
+        if not src_chat or not src_msg:
+            return
+        users = conn.execute(
+            "SELECT user_id FROM users WHERE opted_in_broadcasts = 1 ORDER BY user_id ASC"
+        ).fetchall()
+        user_ids = [int(r["user_id"]) for r in users]
+    finally:
+        conn.close()
+
+    for uid in user_ids:
+        await deliver_message_with_retry(
+            bot=context.bot,
+            target_chat_id=uid,
+            source_chat_id=int(src_chat),
+            source_message_id=int(src_msg),
+        )
+        await asyncio.sleep(0.04)
+
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            "UPDATE promo_config SET last_run_at = ?, updated_at = ? WHERE id = 1",
+            (datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def schedule_promo_job(application: Application) -> None:
+    if application.job_queue is None:
+        logger.warning("JobQueue not available; recurring promo timer requires python-telegram-bot[job-queue].")
+        return
+    for job in application.job_queue.get_jobs_by_name("promo_campaign_job"):
+        job.schedule_removal()
+    application.job_queue.run_repeating(
+        promo_tick_job,
+        interval=PROMO_INTERVAL_SECONDS,
+        first=PROMO_INTERVAL_SECONDS,
+        name="promo_campaign_job",
+    )
+
+
+def unschedule_promo_job(application: Application) -> None:
+    if application.job_queue is None:
+        return
+    for job in application.job_queue.get_jobs_by_name("promo_campaign_job"):
+        job.schedule_removal()
+
+
+async def post_init_restore_promo(application: Application) -> None:
+    conn = get_db_connection()
+    try:
+        promo = conn.execute("SELECT * FROM promo_config WHERE id = 1").fetchone()
+        is_running = bool(promo and promo["is_running"])
+        has_msg = bool(promo and promo["source_chat_id"] and promo["source_message_id"])
+    finally:
+        conn.close()
+
+    if is_running and has_msg:
+        schedule_promo_job(application)
+        logger.info("Restored active promo campaign schedule (every 2 hours).")
+
+
+# ==============================================================================
+# 11. COMMAND, CALLBACK & MESSAGE HANDLERS
+# ==============================================================================
+
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    chat = update.effective_chat
+    if not user or not chat:
+        return
+    upsert_user(user)
+    update_user_state(user.id, mode=None, active_trx_id=None)
+    await send_main_menu(context, chat.id)
+
+
+async def cmd_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    chat = update.effective_chat
+    if not user or not chat:
+        return
+    if user.id not in ADMIN_IDS:
+        await update.effective_message.reply_text("Access denied. This command is for authorized admins only.")
+        return
+
+    upsert_user(user)
+    heading = to_bold_sans("ADMIN PANEL")
+    await send_rich_message(
+        bot=context.bot,
+        chat_id=chat.id,
+        parts=[
+            ("👑 ", "crown_1"),
+            (f"{heading}\nSelect an action below:", None),
+        ],
+        reply_markup=build_admin_panel_keyboard(),
+    )
+
+
+async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if not query or not query.data:
+        return
+
+    user = query.from_user
+    upsert_user(user)
+    data = query.data
+    chat_id = query.message.chat_id if query.message else update.effective_chat.id
+
+    if data == "menu_home":
+        await query.answer()
+        update_user_state(user.id, mode=None, active_trx_id=None)
+        await send_main_menu(context, chat_id)
+        return
+
+    if data == "menu_check_plans":
+        await query.answer()
+        heading = to_bold_sans("AVAILABLE PLANS")
+        await send_rich_message(
+            bot=context.bot,
+            chat_id=chat_id,
+            parts=[
+                ("💎 ", "diamond_1"),
+                (f"{heading}\nSelect a plan below:", None),
+            ],
+            reply_markup=build_check_plans_only_keyboard(),
+        )
+        return
+
+    if data == "demo_menu":
+        await query.answer()
+        await send_demo_selection_menu(context, chat_id)
+        return
+
+    if data == "menu_proofs":
+        await query.answer()
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text="View verified customer proofs here:",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton(text="✅ Open Proofs", url=PROOF_URL)],
+                    [InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")],
+                ]
+            ),
+        )
+        return
+
+    if data == "menu_support":
+        await query.answer()
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text="Need assistance? Reach our support team here:",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton(text="💬 Contact Support", url=SUPPORT_URL)],
+                    [InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")],
+                ]
+            ),
+        )
+        return
+
+    if data == "menu_profile":
+        await query.answer()
+        await send_user_profile(context, chat_id, user)
+        return
+
+    if data.startswith("plan_open:"):
+        pid_raw = data.split(":", 1)[1]
+        if pid_raw.isdigit() and int(pid_raw) in PLANS:
+            await query.answer()
+            await open_plan_page(context, chat_id, user.id, int(pid_raw))
+        else:
+            await query.answer("Invalid plan.", show_alert=True)
+        return
+
+    if data.startswith("p16_"):
+        await handle_plan_16_callback(update, context, data)
+        return
+
+    if data.startswith("vip_gal:"):
+        idx_raw = data.split(":", 1)[1]
+        if idx_raw.isdigit():
+            await show_vip_gallery_image(update, context, int(idx_raw))
+        else:
+            await query.answer("Invalid gallery index.", show_alert=True)
+        return
+
+    if data.startswith("demo_start:"):
+        pid_raw = data.split(":", 1)[1]
+        if pid_raw.isdigit() and int(pid_raw) in PLANS:
+            await query.answer()
+            await send_demo_video_item(context, chat_id, int(pid_raw), 0)
+        else:
+            await query.answer("Invalid demo plan.", show_alert=True)
+        return
+
+    if data.startswith("demo_step:"):
+        parts = data.split(":")
+        if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+            await handle_demo_step(update, context, int(parts[1]), int(parts[2]))
+        else:
+            await query.answer("Invalid demo step.", show_alert=True)
+        return
+
+    if data.startswith("pay_start:"):
+        pid_raw = data.split(":", 1)[1]
+        if pid_raw.isdigit() and int(pid_raw) in PLANS:
+            pid = int(pid_raw)
+            if pid == 16:
+                await handle_plan_16_callback(update, context, "p16_continue")
+                return
+            await query.answer()
+            await start_qr_payment(
+                context=context,
+                chat_id=chat_id,
+                user=user,
+                plan_id=pid,
+                amount=int(PLANS[pid]["price"]),
+            )
+        else:
+            await query.answer("Invalid payment request.", show_alert=True)
+        return
+
+    if data.startswith("pay_verify:"):
+        trx_id = data.split(":", 1)[1]
+        await handle_verify_button(update, context, trx_id)
+        return
+
+    if data.startswith("pay_cancel:"):
+        trx_id = data.split(":", 1)[1]
+        await handle_cancel_purchase(update, context, trx_id)
+        return
+
+    if data.startswith("adm_approve:"):
+        trx_id = data.split(":", 1)[1]
+        await handle_admin_payment_decision(update, context, "approve", trx_id)
+        return
+
+    if data.startswith("adm_reject:"):
+        trx_id = data.split(":", 1)[1]
+        await handle_admin_payment_decision(update, context, "reject", trx_id)
+        return
+
+    # Admin Panel actions
+    if data.startswith("adm_"):
+        if user.id not in ADMIN_IDS:
+            await query.answer("Unauthorized.", show_alert=True)
+            return
+
+        if data == "adm_change_upi":
+            update_user_state(user.id, mode="admin_awaiting_upi")
+            await query.answer()
+            await context.bot.send_message(chat_id=chat_id, text="Send your new UPI ID.")
+            return
+
+        if data == "adm_broadcast":
+            update_user_state(user.id, mode="admin_awaiting_broadcast")
+            await query.answer()
+            await context.bot.send_message(chat_id=chat_id, text="Send your broadcast message.")
+            return
+
+        if data == "adm_set_promo":
+            update_user_state(user.id, mode="admin_awaiting_promo")
+            await query.answer()
+            await context.bot.send_message(chat_id=chat_id, text="Send your promotional message.")
+            return
+
+        if data == "adm_run_promo":
+            conn = get_db_connection()
+            try:
+                promo = conn.execute("SELECT * FROM promo_config WHERE id = 1").fetchone()
+                if not promo or not promo["source_chat_id"] or not promo["source_message_id"]:
+                    await query.answer("Set a promo message first using 'Set Promo Message'.", show_alert=True)
+                    return
+                conn.execute(
+                    "UPDATE promo_config SET is_running = 1, updated_at = ? WHERE id = 1",
+                    (datetime.now(timezone.utc).isoformat(),),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            schedule_promo_job(context.application)
+            await query.answer("Promo campaign started (runs every 2 hours).")
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="Promotional campaign is now ACTIVE and will repeat every 2 hours.",
+                reply_markup=build_admin_panel_keyboard(),
+            )
+            return
+
+        if data == "adm_stop_promo":
+            conn = get_db_connection()
+            try:
+                conn.execute(
+                    "UPDATE promo_config SET is_running = 0, updated_at = ? WHERE id = 1",
+                    (datetime.now(timezone.utc).isoformat(),),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            unschedule_promo_job(context.application)
+            await query.answer("Promo campaign stopped.")
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="Promotional campaign has been STOPPED.",
+                reply_markup=build_admin_panel_keyboard(),
+            )
+            return
+
+    await query.answer("Unknown action.", show_alert=False)
+
+
+async def message_router(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.effective_message
+    user = update.effective_user
+    chat = update.effective_chat
+    if not message or not user or not chat:
+        return
+
+    upsert_user(user)
+    state = get_user_state(user.id)
+    mode = state.get("mode")
+
+    # 1. Admin interactive states
+    if user.id in ADMIN_IDS:
+        if mode == "admin_awaiting_upi":
+            upi_candidate = (message.text or "").strip()
+            if not is_valid_upi(upi_candidate):
+                await message.reply_text("Invalid UPI ID format (example: name@bank). Please send a valid UPI ID:")
+                return
+            set_current_upi(upi_candidate)
+            update_user_state(user.id, mode=None)
+            await message.reply_text(
+                f"UPI ID updated and saved permanently: {upi_candidate}",
+                reply_markup=build_admin_panel_keyboard(),
+            )
+            return
+
+        if mode == "admin_awaiting_broadcast":
+            update_user_state(user.id, mode=None)
+            await execute_broadcast(
+                context=context,
+                admin_id=user.id,
+                source_chat_id=chat.id,
+                source_message_id=message.message_id,
+            )
+            return
+
+        if mode == "admin_awaiting_promo":
+            update_user_state(user.id, mode=None)
+            now_iso = datetime.now(timezone.utc).isoformat()
+            conn = get_db_connection()
+            try:
+                conn.execute(
+                    """
+                    UPDATE promo_config
+                    SET source_chat_id = ?, source_message_id = ?, updated_at = ?
+                    WHERE id = 1
+                    """,
+                    (chat.id, message.message_id, now_iso),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            await message.reply_text(
+                "Promotional message saved permanently. Use 'Run Promo' when ready to start the 2-hour campaign.",
+                reply_markup=build_admin_panel_keyboard(),
+            )
+            return
+
+    # 2. Payment screenshot upload state
+    if mode == "awaiting_screenshot":
+        if message.photo:
+            await handle_payment_screenshot_message(update, context)
+        else:
+            await message.reply_text(
+                "Please upload your payment screenshot. Make sure the screenshot is clear and readable."
+            )
+        return
+
+    # 3. Case-insensitive 'demo' detection (ignoring extra spaces; not triggered during commands/inputs)
+    if message.text and re.fullmatch(r"\s*demo\s*", message.text, flags=re.IGNORECASE):
+        await send_demo_selection_menu(context, chat.id)
+        return
+
+
+def main() -> None:
+    if not BOT_TOKEN or BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
+        raise ValueError("Set BOT_TOKEN in the central configuration section at the top of main.py.")
 
     init_db()
 
-    application = Application.builder().token(BOT_TOKEN).build()
+    application = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .post_init(post_init_restore_promo)
+        .build()
+    )
 
-    # User Handlers
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CallbackQueryHandler(how_to_use_callback, pattern="^how_to_use$"))
-    application.add_handler(CallbackQueryHandler(back_to_main_callback, pattern="^back_to_main$"))
-    application.add_handler(CallbackQueryHandler(plan_detail_callback, pattern="^plan_plan_"))
-    application.add_handler(CallbackQueryHandler(plan_detail_callback, pattern="^plan_plan_[0-9]+$")) # General plan handler below
-    
-    # Generic Plan Pattern Handler
-    application.add_handler(CallbackQueryHandler(plan_detail_callback, pattern="^plan_plan_[1-9][0-9]*$|^plan_plan_1[0-1]$|^plan_plan_[a-zA-Z0-9_]+$"))
-    
-    application.add_handler(CallbackQueryHandler(confirm_purchase_callback, pattern="^confirm_"))
-    application.add_handler(CallbackQueryHandler(verify_order_callback, pattern="^verify_"))
-    application.add_handler(MessageHandler(filters.PHOTO, handle_screenshot))
+    application.add_handler(CommandHandler("start", cmd_start))
+    application.add_handler(CommandHandler("admin", cmd_admin))
+    application.add_handler(CallbackQueryHandler(callback_router))
+    application.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, message_router))
 
-    # Admin Approval/Rejection Callbacks
-    application.add_handler(CallbackQueryHandler(admin_approve_order, pattern="^adm_app_"))
-    application.add_handler(CallbackQueryHandler(admin_reject_order, pattern="^adm_rej_"))
+    logger.info("Starting Premium Plan Selling Bot...")
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
 
-    # Admin Panel Handlers
-    application.add_handler(CommandHandler("admin", admin_panel))
-    application.add_handler(CallbackQueryHandler(admin_callback_router, pattern="^adm_"))
-
-    # Admin Quick Commands
-    application.add_handler(CommandHandler("setupi", cmd_setupi))
-    application.add_handler(CommandHandler("setplanname", cmd_setplanname))
-    application.add_handler(CommandHandler("setplanprice", cmd_setplanprice))
-   application.add_handler(CommandHandler("setplanlink", cmd_setplanlink))
-    application.add_handler(CommandHandler("setplancaption", cmd_setplancaption))
-    application.add_handler(CommandHandler("setstartmessage", cmd_setmsg))
-    application.add_handler(CommandHandler("sethowtousemessage", cmd_setmsg))
-    application.add_handler(CommandHandler("setsuccessmessage", cmd_setmsg))
-    application.add_handler(CommandHandler("setrejectionmessage", cmd_setmsg))
-
-    # Media / Broadcast message handler
-    application.add_handler(MessageHandler(filters.VIDEO | filters.TEXT | filters.PHOTO & ~filters.COMMAND, admin_media_or_text_handler))
-
-    logger.info("Starting Digital Products Sales Bot...")
-    application.run_polling()
 
 if __name__ == "__main__":
     main()
