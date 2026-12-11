@@ -7,10 +7,10 @@ import re
 import secrets
 import sqlite3
 import time
+import aiohttp
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlparse
-
 import qrcode
 from telegram import (
     InlineKeyboardButton,
@@ -1412,200 +1412,21 @@ async def send_demo_video_item(
         )
         return
 
-    if demo_index < 0 or demo_index >= total:
+    if demo_index < 0 or demo_index > total:
         return
 
-    # Delete previous demo message
-    if old_message_id is not None:
-        try:
-            await context.bot.delete_message(
-                chat_id=chat_id,
-                message_id=old_message_id,
-            )
-        except TelegramError as exc:
-            logger.info("Previous demo deletion failed: %s", exc)
-
-    # Try the selected demo and automatically skip invalid links
-    selected_index = demo_index
-    video_url = None
-
-    for index in range(demo_index, total):
-        candidate = demos[index]
-
-        if not isinstance(candidate, str):
-            logger.warning("Skipping non-string demo URL: %r", candidate)
-            continue
-
-        candidate = candidate.strip()
-        parsed = urlparse(candidate)
-
-        if (
-            parsed.scheme not in ("https", "http")
-            or not parsed.netloc
-        ):
-            logger.warning("Skipping invalid demo URL: %r", candidate)
-            continue
-
-        video_url = candidate
-        selected_index = index
-        break
-
-    if video_url is None:
-        logger.error("No valid demo URLs available for plan %s", plan_id)
-
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text=(
-                f"Unable to load demos for {plan['name']}.\n"
-                "All available video links appear invalid."
-            ),
-            reply_markup=InlineKeyboardMarkup([
-                [
-                    make_button(
-                        text="◀️ BACK TO PLAN",
-                        callback_data=f"plan_open:{plan_id}",
-                    )
-                ]
-            ]),
-        )
-        return
-
-    current_num = selected_index + 1
-
-    caption = (
-        f"🎬 {plan['name']}\n"
-        f"Demo {current_num} of {total}\n\n"
-        "This is a preview. Select an option below to continue."
-    )
-
-    nav_row: list[InlineKeyboardButton] = []
-
-    if selected_index > 0:
-        nav_row.append(
-            make_button(
-                text="◀️ PREVIOUS",
-                callback_data=f"demo_step:{plan_id}:{selected_index - 1}",
-            )
-        )
-
-    if selected_index < total - 1:
-        nav_row.append(
-            make_button(
-                text="NEXT DEMO ▶️",
-                callback_data=f"demo_step:{plan_id}:{selected_index + 1}",
-            )
-        )
-
-    keyboard_rows = [nav_row] if nav_row else []
-
-    keyboard_rows.append([
-        make_button(
-            text="◀️ BACK TO PLAN",
-            callback_data=f"plan_open:{plan_id}",
-        )
-    ])
-
-    try:
-        logger.info(
-            "Sending demo | plan=%s | demo=%s | url=%s",
-            plan_id,
-            current_num,
-            video_url,
-        )
-
-        await context.bot.send_video(
-            chat_id=chat_id,
-            video=video_url,
-            caption=caption,
-            reply_markup=InlineKeyboardMarkup(keyboard_rows),
-            protect_content=True,
-            supports_streaming=True,
-            read_timeout=120,
-            write_timeout=120,
-            connect_timeout=30,
-            pool_timeout=30,
-        )
-
-    except TelegramError as exc:
-        logger.error(
-            "Demo failed | plan=%s | demo=%s | URL=%s | error=%s",
-            plan_id,
-            current_num,
-            video_url,
-            exc,
-        )
-
-        # Show retry and next-demo options
-        error_keyboard = [
-            [
-                make_button(
-                    text="🔄 RETRY",
-                    callback_data=f"demo_step:{plan_id}:{selected_index}",
+    # Last demo ke NEXT button par Oops message
+    if demo_index == total:
+        if old_message_id is not None:
+            try:
+                await context.bot.delete_message(
+                    chat_id=chat_id,
+                    message_id=old_message_id,
                 )
-            ]
-        ]
+            except TelegramError:
+                pass
 
-        if selected_index < total - 1:
-            error_keyboard.append([
-                make_button(
-                    text="SKIP TO NEXT ▶️",
-                    callback_data=f"demo_step:{plan_id}:{selected_index + 1}",
-                )
-            ])
-
-        error_keyboard.append([
-            make_button(
-                text="◀️ BACK TO PLAN",
-                callback_data=f"plan_open:{plan_id}",
-            )
-        ])
-
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text=(
-                f"⚠️ Demo {current_num}/{total} could not be loaded.\n\n"
-                "The video host may be unavailable or may not allow "
-                "Telegram to access the video directly.\n\n"
-                "Try again or skip to the next demo."
-            ),
-            reply_markup=InlineKeyboardMarkup(error_keyboard),
-        )
-
-
-async def handle_demo_step(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-    plan_id: int,
-    target_index: int,
-) -> None:
-    query = update.callback_query
-    chat_id = (
-        query.message.chat_id
-        if query.message
-        else update.effective_chat.id
-    )
-
-    plan = PLANS.get(plan_id)
-
-    if not plan:
-        await query.answer("Plan not found.", show_alert=True)
-        return
-
-    demos: list[str] = list(plan.get("videos") or [])
-
-    if target_index < 0:
-        target_index = 0
-
-    if target_index >= len(demos):
-        await query.answer()
-
-        end_msg = (
-            f"Oops! Demos are over for {plan['name']}.\n\n"
-            "Please purchase this plan to see the complete content.\n"
-            "Thank you for choosing our bot!"
-        )
-
-        keyboard = InlineKeyboardMarkup([
+        end_keyboard = InlineKeyboardMarkup([
             [
                 make_button(
                     text=f"BUY NOW (₹{plan['price']})",
@@ -1621,17 +1442,223 @@ async def handle_demo_step(
             ],
         ])
 
-        if query.message:
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=(
+                f"Oops! Demos are over for {plan['name']}.\n\n"
+                "Please purchase this plan to see the complete content.\n"
+                "Thank you for choosing our bot!"
+            ),
+            reply_markup=end_keyboard,
+        )
+        return
+
+    video_url = demos[demo_index]
+
+    if not isinstance(video_url, str):
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text="Invalid video link configured.",
+        )
+        return
+
+    video_url = video_url.strip()
+    parsed = urlparse(video_url)
+
+    if parsed.scheme not in ("https", "http") or not parsed.netloc:
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text="Invalid video URL. Please check the hosting link.",
+        )
+        return
+
+    current_num = demo_index + 1
+
+    caption = (
+        f"🎬 {plan['name']}\n"
+        f"Demo {current_num} of {total}\n\n"
+        "This is a preview. Select an option below to continue."
+    )
+
+    nav_row = []
+
+    if demo_index > 0:
+        nav_row.append(
+            make_button(
+                text="◀️ PREVIOUS",
+                callback_data=f"demo_step:{plan_id}:{demo_index - 1}",
+            )
+        )
+
+    # Last demo par bhi NEXT button rahega
+    nav_row.append(
+        make_button(
+            text="NEXT DEMO ▶️",
+            callback_data=f"demo_step:{plan_id}:{demo_index + 1}",
+        )
+    )
+
+    keyboard_rows = [nav_row]
+
+    keyboard_rows.append([
+        make_button(
+            text="◀️ BACK TO PLAN",
+            callback_data=f"plan_open:{plan_id}",
+        )
+    ])
+
+    status_msg = None
+
+    try:
+        status_msg = await context.bot.send_message(
+            chat_id=chat_id,
+            text=f"⏳ Loading demo {current_num}/{total}...",
+        )
+
+        timeout = aiohttp.ClientTimeout(
+            total=300,
+            connect=30,
+            sock_read=120,
+        )
+
+        headers = {
+            "User-Agent": "Mozilla/5.0",
+            "Accept": "video/mp4,video/*,*/*",
+        }
+
+        async with aiohttp.ClientSession(
+            timeout=timeout,
+            headers=headers,
+        ) as session:
+
+            async with session.get(
+                video_url,
+                allow_redirects=True,
+            ) as response:
+
+                response.raise_for_status()
+
+                content_type = response.headers.get(
+                    "Content-Type", ""
+                ).lower()
+
+                if (
+                    "text/html" in content_type
+                    or "application/json" in content_type
+                ):
+                    raise ValueError(
+                        f"Host returned webpage instead of video: {content_type}"
+                    )
+
+                max_size = 49 * 1024 * 1024
+                content_length = response.content_length
+
+                if content_length and content_length > max_size:
+                    raise ValueError(
+                        "Video is larger than the 49 MB download limit."
+                    )
+
+                video_bytes = bytearray()
+
+                async for chunk in response.content.iter_chunked(1024 * 256):
+                    video_bytes.extend(chunk)
+
+                    if len(video_bytes) > max_size:
+                        raise ValueError(
+                            "Video is larger than the 49 MB download limit."
+                        )
+
+        if not video_bytes:
+            raise ValueError("Downloaded video is empty.")
+
+        video_file = io.BytesIO(video_bytes)
+        video_file.name = f"demo_{plan_id}_{current_num}.mp4"
+
+        if status_msg:
             try:
-                await query.message.delete()
+                await status_msg.delete()
             except TelegramError:
                 pass
 
-        await context.bot.send_message(
+        # Delete previous protected demo
+        if old_message_id is not None:
+            try:
+                await context.bot.delete_message(
+                    chat_id=chat_id,
+                    message_id=old_message_id,
+                )
+            except TelegramError as exc:
+                logger.info("Previous demo deletion failed: %s", exc)
+
+        await context.bot.send_video(
             chat_id=chat_id,
-            text=end_msg,
-            reply_markup=keyboard,
+            video=video_file,
+            caption=caption,
+            reply_markup=InlineKeyboardMarkup(keyboard_rows),
+            protect_content=True,
+            supports_streaming=True,
+            read_timeout=180,
+            write_timeout=180,
+            connect_timeout=30,
+            pool_timeout=30,
         )
+
+        logger.info(
+            "Demo uploaded successfully: plan=%s demo=%s",
+            plan_id,
+            current_num,
+        )
+
+    except Exception as exc:
+        logger.exception(
+            "Demo download/upload failed: plan=%s demo=%s",
+            plan_id,
+            current_num,
+        )
+
+        if status_msg:
+            try:
+                await status_msg.edit_text(
+                    f"⚠️ Demo {current_num}/{total} could not be loaded.\n\n"
+                    f"Error: {str(exc)[:300]}\n\n"
+                    "Please check this video hosting link."
+                )
+            except TelegramError:
+                pass
+
+        return
+
+
+async def handle_demo_step(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    plan_id: int,
+    target_index: int,
+) -> None:
+    query = update.callback_query
+
+    if not query:
+        return
+
+    chat_id = (
+        query.message.chat_id
+        if query.message
+        else update.effective_chat.id
+    )
+
+    plan = PLANS.get(plan_id)
+
+    if not plan:
+        await query.answer("Plan not found.", show_alert=True)
+        return
+
+    demos = list(plan.get("videos") or [])
+
+    if target_index < 0:
+        target_index = 0
+
+    if target_index > len(demos):
+        await query.answer("No more demos.", show_alert=True)
         return
 
     await query.answer()
@@ -1647,6 +1674,7 @@ async def handle_demo_step(
             else None
         ),
     )
+
 
 
 # ==============================================================================
