@@ -161,7 +161,7 @@ VIP_IMAGES: list[str] = [
 # All 17 plans configured centrally
 PLANS: dict[int, dict[str, Any]] = {
     1: {
-        "name": "𝙞𝙣𝙨𝙩𝙖𝙜𝙧𝙖𝙢 𝙫𝙞𝙧𝙖𝙡 🥵,
+        "name": "𝙞𝙣𝙨𝙩𝙖𝙜𝙧𝙖𝙢 𝙫𝙞𝙧𝙖𝙡 🥵",
         "price": 50,
         "video_count": "50,000+",
         "image": "https://i.ibb.co/Fb6S1mYg/course1.jpg",
