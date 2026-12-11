@@ -313,7 +313,7 @@ PLANS: dict[int, dict[str, Any]] = {
             "https://videotourl.com/videos/1796974526154-77e8cbc2-3701-4aee-bcb2-a5d888b445a0.mp4",
             "https://videotourl.com/videos/1796975247581-6e34a579-dd8d-4f16-8640-4fe4fe0bba39.mp4",
             "https://videotourl.com/videos/1796975338083-d5f50770-23d4-4a40-9321-be0ddc3d4ee5.mp4",
-            "https://videotourl.com/videos/1796975508535-00446156-5c6a-4169-9a44-abc67bff37dc.mp4,
+            "https://videotourl.com/videos/1796975508535-00446156-5c6a-4169-9a44-abc67bff37dc.mp4",
             "https://www.image2url.com/r2/default/videos/1796975576372-986a6bbe-9afb-44f8-988b-6792cc02bc55.mp4",
             "https://videotourl.com/videos/1796975615145-bf4dc012-99dc-4678-832e-1ef9e05dd9c3.mp4",
         ],
