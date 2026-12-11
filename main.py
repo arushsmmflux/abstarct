@@ -161,8 +161,8 @@ VIP_IMAGES: list[str] = [
 # All 17 plans configured centrally
 PLANS: dict[int, dict[str, Any]] = {
     1: {
-        "name": "Ultimate Masterclass Pack 1",
-        "price": 49,
+        "name": "𝙞𝙣𝙨𝙩𝙖𝙜𝙧𝙖𝙢 𝙫𝙞𝙧𝙖𝙡 🥵,
+        "price": 50,
         "video_count": "50,000+",
         "image": "https://i.ibb.co/Fb6S1mYg/course1.jpg",
         "videos": [
@@ -175,7 +175,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink1",
     },
     2: {
-        "name": "Exclusive Video Bundle 2",
+        "name": "𝙢𝙤𝙢 𝙖𝙣𝙙 𝙨𝙤𝙣 ❤️😘",
         "price": 49,
         "video_count": "45,000+",
         "image": "https://i.ibb.co/ZRqKVvRQ/course2.jpg",
@@ -188,8 +188,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink2",
     },
     3: {
-        "name": "Premium Creator Pack 3",
-        "price": 49,
+        "name": "𝙘𝙝𝙞𝙡𝙙 𝙥𝙖𝙘𝙠 ( 𝙣𝙚𝙬 ) 💗🔥",
+        "price": 70,
         "video_count": "70,000+",
         "image": "https://i.ibb.co/21H7BGM2/course3.jpg",
         "videos": [
@@ -200,8 +200,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink3",
     },
     4: {
-        "name": "Pro Video Collection 4",
-        "price": 69,
+        "name": "𝙝𝙤𝙩 𝙗𝙝𝙖𝙗𝙝𝙞 🥵💦",
+        "price": 50,
         "video_count": "40,000+",
         "image": "https://i.ibb.co/QF2v05qK/course4.jpg",
         "videos": [
@@ -212,8 +212,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink4",
     },
     5: {
-        "name": "Advanced Media Pack 5",
-        "price": 58,
+        "name": "𝙗𝙖𝙖𝙥 𝙖𝙪𝙧 𝙗𝙚𝙩𝙞 🔥👀",
+        "price": 45,
         "video_count": "30,000+",
         "image": "https://i.ibb.co/5X0hc5dd/course5.jpg",
         "videos": [
@@ -223,8 +223,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink5",
     },
     6: {
-        "name": "Starter Creators Pack 6",
-        "price": 39,
+        "name": "𝙗𝙝𝙖𝙞 𝙗𝙚𝙝𝙖𝙣🥵❤️",
+        "price": 50,
         "video_count": "56,000+",
         "image": "https://i.ibb.co/HLw36KQ4/course6.jpg",
         "videos": [
@@ -235,8 +235,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink6",
     },
     7: {
-        "name": "Mega Creator Bundle 7",
-        "price": 49,
+        "name": "𝙜𝙞𝙧𝙡𝙨 𝙬𝙞𝙩𝙝 𝙖𝙣𝙞𝙢𝙖𝙡𝙨 🔥❤️",
+        "price": 60,
         "video_count": "67,000+",
         "image": "https://i.ibb.co/9kKCd6ZF/course7.jpg",
         "videos": [
@@ -247,8 +247,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink7",
     },
     8: {
-        "name": "Elite Video Library 8",
-        "price": 49,
+        "name": "𝙧@𝙥𝙚 𝙫𝙞𝙙𝙚𝙤𝙨 ( 𝙣𝙚𝙬 ) 💗💦",
+        "price": 70,
         "video_count": "18,000+",
         "image": "https://i.ibb.co/C5KZBm7f/course8.jpg",
         "videos": [
@@ -258,8 +258,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink8",
     },
     9: {
-        "name": "Super Viral Pack 9",
-        "price": 69,
+        "name": "2 𝙡𝙖𝙠𝙝 𝙢𝙞𝙭 𝙘𝙤𝙣𝙩𝙚𝙣𝙩 ❤️🥵",
+        "price": 90,
         "video_count": "70,000+",
         "image": "https://i.ibb.co/qFhKnzcH/course9.jpg",
         "videos": [
@@ -269,8 +269,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink9",
     },
     10: {
-        "name": "Studio Vault Pack 10",
-        "price": 45,
+        "name": "𝙗𝙞𝙜 𝙖𝙨𝙨 𝙜𝙞𝙧𝙡 🥵💦",
+        "price": 55,
         "video_count": "35,000+",
         "image": "https://i.ibb.co/Fb6S1mYg/course1.jpg",
         "videos": [
@@ -280,8 +280,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink10",
     },
     11: {
-        "name": "Trending Reels Pack 11",
-        "price": 45,
+        "name": "𝙤𝙪𝙩𝙙𝙤𝙤𝙧 𝙞𝙣𝙙𝙞𝙖𝙣 ❤️😘",
+        "price": 65,
         "video_count": "42,000+",
         "image": "https://i.ibb.co/ZRqKVvRQ/course2.jpg",
         "videos": [
@@ -291,7 +291,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink11",
     },
     12: {
-        "name": "HD Spotlight Pack 12",
+        "name": "𝙥𝙪𝙧𝙚 𝙢𝙖𝙡𝙡𝙪 ❤️",
         "price": 55,
         "video_count": "28,000+",
         "image": "https://i.ibb.co/21H7BGM2/course3.jpg",
@@ -302,8 +302,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink12",
     },
     13: {
-        "name": "Prime Showcase Pack 13",
-        "price": 59,
+        "name": "𝙙𝙚𝙨𝙞 𝙢𝙢𝙨 𝙞𝙣𝙙𝙞𝙖𝙣 💗🔥",
+        "price": 60,
         "video_count": "38,000+",
         "image": "https://i.ibb.co/QF2v05qK/course4.jpg",
         "videos": [
@@ -313,8 +313,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink13",
     },
     14: {
-        "name": "Selected Cuts Pack 14",
-        "price": 49,
+        "name": "𝙨𝙡𝙚𝙚𝙥𝙞𝙣𝙜 𝙢𝙤𝙢 𝙨𝙞𝙨 🔥💦",
+        "price": 60,
         "video_count": "31,000+",
         "image": "https://i.ibb.co/5X0hc5dd/course5.jpg",
         "videos": [
@@ -324,8 +324,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink14",
     },
     15: {
-        "name": "Gold Edition Pack 15",
-        "price": 79,
+        "name": "𝙥𝙪𝙧𝙚 𝙧@𝙣𝙙𝙞 𝙘𝙤𝙡𝙡𝙚𝙘𝙩𝙞𝙤𝙣 🥵💗",
+        "price": 65,
         "video_count": "60,000+",
         "image": "https://i.ibb.co/HLw36KQ4/course6.jpg",
         "videos": [
@@ -335,7 +335,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourChannelLink15",
     },
     16: {
-        "name": "BUY ANY 4 PACKS FOR ₹120",
+        "name": "𝘼𝙉𝙔 4 𝙋𝘼𝘾𝙆 𝙄𝙉 120 ❤️🔥",
         "price": 120,
         "video_count": "4 Selected Packs",
         "image": "https://i.ibb.co/9kKCd6ZF/course7.jpg",
@@ -343,8 +343,8 @@ PLANS: dict[int, dict[str, Any]] = {
         "channel_link": "https://t.me/+YourBundleChannelLink",
     },
     17: {
-        "name": "ALL VIP PACK",
-        "price": 399,
+        "name": "𝙇𝙄𝙁𝙀𝙏𝙄𝙈𝙀 𝘼𝙇𝙇 𝙈𝙀𝙂𝘼 𝙋𝘼𝘾𝙆🔥",
+        "price": 370,
         "video_count": "Full VIP Vault",
         "image": "https://i.ibb.co/qFhKnzcH/course9.jpg",
         "videos": [],
