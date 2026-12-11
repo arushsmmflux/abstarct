@@ -9,6 +9,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 import qrcode
 from telegram import (
@@ -328,7 +329,7 @@ PLANS: dict[int, dict[str, Any]] = {
             "https://www.image2url.com/r2/default/videos/1796976726168-98eb258c-0780-45c6-881f-f167ae543c6d.mp4",
             "https://www.image2url.com/r2/default/videos/1796976780297-bef1f3e6-a728-4a9e-9b4a-fa8439b57e50.mp4",
             "https://videotourl.com/videos/1796976794852-f12bf818-cfa8-4d48-86d5-f79a54fdd5d5.mp4",
-            "hhttps://www.image2url.com/r2/default/videos/1796976818731-82dcb427-9ad1-4a21-9eab-a0ec73ea5d31.mp4",
+            "https://www.image2url.com/r2/default/videos/1796976818731-82dcb427-9ad1-4a21-9eab-a0ec73ea5d31.mp4",
             "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
             "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
         ],
@@ -1400,95 +1401,251 @@ async def send_demo_video_item(
     plan = PLANS.get(plan_id)
     if not plan:
         return
+
     demos: list[str] = list(plan.get("videos") or [])
     total = len(demos)
+
     if total == 0:
         await context.bot.send_message(
             chat_id=chat_id,
             text=f"No demo videos configured for {plan['name']}.",
         )
         return
+
     if demo_index < 0 or demo_index >= total:
         return
 
-    # Remove the previous protected demo before showing the next/previous one.
+    # Delete previous demo message
     if old_message_id is not None:
         try:
-            await context.bot.delete_message(chat_id=chat_id, message_id=old_message_id)
+            await context.bot.delete_message(
+                chat_id=chat_id,
+                message_id=old_message_id,
+            )
         except TelegramError as exc:
-            logger.info("Previous demo message could not be deleted: %s", exc)
+            logger.info("Previous demo deletion failed: %s", exc)
 
-    current_num = demo_index + 1
+    # Try the selected demo and automatically skip invalid links
+    selected_index = demo_index
+    video_url = None
+
+    for index in range(demo_index, total):
+        candidate = demos[index]
+
+        if not isinstance(candidate, str):
+            logger.warning("Skipping non-string demo URL: %r", candidate)
+            continue
+
+        candidate = candidate.strip()
+        parsed = urlparse(candidate)
+
+        if (
+            parsed.scheme not in ("https", "http")
+            or not parsed.netloc
+        ):
+            logger.warning("Skipping invalid demo URL: %r", candidate)
+            continue
+
+        video_url = candidate
+        selected_index = index
+        break
+
+    if video_url is None:
+        logger.error("No valid demo URLs available for plan %s", plan_id)
+
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=(
+                f"Unable to load demos for {plan['name']}.\n"
+                "All available video links appear invalid."
+            ),
+            reply_markup=InlineKeyboardMarkup([
+                [
+                    make_button(
+                        text="◀️ BACK TO PLAN",
+                        callback_data=f"plan_open:{plan_id}",
+                    )
+                ]
+            ]),
+        )
+        return
+
+    current_num = selected_index + 1
+
     caption = (
         f"🎬 {plan['name']}\n"
         f"Demo {current_num} of {total}\n\n"
         "This is a preview. Select an option below to continue."
     )
+
     nav_row: list[InlineKeyboardButton] = []
-    if demo_index > 0:
-        nav_row.append(make_button(text="◀️ PREVIOUS", callback_data=f"demo_step:{plan_id}:{demo_index - 1}"))
-    if demo_index < total - 1:
-        nav_row.append(make_button(text="NEXT DEMO ▶️", callback_data=f"demo_step:{plan_id}:{demo_index + 1}"))
+
+    if selected_index > 0:
+        nav_row.append(
+            make_button(
+                text="◀️ PREVIOUS",
+                callback_data=f"demo_step:{plan_id}:{selected_index - 1}",
+            )
+        )
+
+    if selected_index < total - 1:
+        nav_row.append(
+            make_button(
+                text="NEXT DEMO ▶️",
+                callback_data=f"demo_step:{plan_id}:{selected_index + 1}",
+            )
+        )
+
     keyboard_rows = [nav_row] if nav_row else []
-    keyboard_rows.append([make_button(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")])
+
+    keyboard_rows.append([
+        make_button(
+            text="◀️ BACK TO PLAN",
+            callback_data=f"plan_open:{plan_id}",
+        )
+    ])
+
     try:
+        logger.info(
+            "Sending demo | plan=%s | demo=%s | url=%s",
+            plan_id,
+            current_num,
+            video_url,
+        )
+
         await context.bot.send_video(
             chat_id=chat_id,
-            video=demos[demo_index],
+            video=video_url,
             caption=caption,
             reply_markup=InlineKeyboardMarkup(keyboard_rows),
             protect_content=True,
             supports_streaming=True,
+            read_timeout=120,
+            write_timeout=120,
+            connect_timeout=30,
+            pool_timeout=30,
         )
+
     except TelegramError as exc:
-        logger.error("Error sending demo %d for plan %s: %s", current_num, plan_id, exc)
+        logger.error(
+            "Demo failed | plan=%s | demo=%s | URL=%s | error=%s",
+            plan_id,
+            current_num,
+            video_url,
+            exc,
+        )
+
+        # Show retry and next-demo options
+        error_keyboard = [
+            [
+                make_button(
+                    text="🔄 RETRY",
+                    callback_data=f"demo_step:{plan_id}:{selected_index}",
+                )
+            ]
+        ]
+
+        if selected_index < total - 1:
+            error_keyboard.append([
+                make_button(
+                    text="SKIP TO NEXT ▶️",
+                    callback_data=f"demo_step:{plan_id}:{selected_index + 1}",
+                )
+            ])
+
+        error_keyboard.append([
+            make_button(
+                text="◀️ BACK TO PLAN",
+                callback_data=f"plan_open:{plan_id}",
+            )
+        ])
+
         await context.bot.send_message(
             chat_id=chat_id,
-            text=f"Unable to load Demo {current_num}/{total} for {plan['name']}. Please try again.",
-            reply_markup=InlineKeyboardMarkup([[make_button(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")]]),
+            text=(
+                f"⚠️ Demo {current_num}/{total} could not be loaded.\n\n"
+                "The video host may be unavailable or may not allow "
+                "Telegram to access the video directly.\n\n"
+                "Try again or skip to the next demo."
+            ),
+            reply_markup=InlineKeyboardMarkup(error_keyboard),
         )
 
 
 async def handle_demo_step(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, plan_id: int, target_index: int
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    plan_id: int,
+    target_index: int,
 ) -> None:
     query = update.callback_query
-    chat_id = query.message.chat_id if query.message else update.effective_chat.id
+    chat_id = (
+        query.message.chat_id
+        if query.message
+        else update.effective_chat.id
+    )
+
     plan = PLANS.get(plan_id)
+
     if not plan:
         await query.answer("Plan not found.", show_alert=True)
         return
 
     demos: list[str] = list(plan.get("videos") or [])
+
     if target_index < 0:
         target_index = 0
 
     if target_index >= len(demos):
         await query.answer()
+
         end_msg = (
-            f"Oops! Demos are over for {plan['name']}.\n"
-            f"Please purchase this plan to see the complete content.\n"
-            f"Thank you for choosing our bot!"
+            f"Oops! Demos are over for {plan['name']}.\n\n"
+            "Please purchase this plan to see the complete content.\n"
+            "Thank you for choosing our bot!"
         )
-        keyboard = InlineKeyboardMarkup(
+
+        keyboard = InlineKeyboardMarkup([
             [
-                [make_button(text=f"BUY NOW (₹{plan['price']})", callback_data=f"pay_start:{plan_id}", style="success")],
-                [make_button(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")],
-            ]
-        )
+                make_button(
+                    text=f"BUY NOW (₹{plan['price']})",
+                    callback_data=f"pay_start:{plan_id}",
+                    style="success",
+                )
+            ],
+            [
+                make_button(
+                    text="◀️ BACK TO PLAN",
+                    callback_data=f"plan_open:{plan_id}",
+                )
+            ],
+        ])
+
         if query.message:
             try:
                 await query.message.delete()
             except TelegramError:
                 pass
-        await context.bot.send_message(chat_id=chat_id, text=end_msg, reply_markup=keyboard)
+
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=end_msg,
+            reply_markup=keyboard,
+        )
         return
 
     await query.answer()
+
     await send_demo_video_item(
-        context=context, chat_id=chat_id, plan_id=plan_id,
+        context=context,
+        chat_id=chat_id,
+        plan_id=plan_id,
         demo_index=target_index,
-        old_message_id=query.message.message_id if query.message else None,
+        old_message_id=(
+            query.message.message_id
+            if query.message
+            else None
+        ),
     )
 
 
@@ -1505,22 +1662,29 @@ async def start_qr_payment(
     selected_plans: list[int] | None = None,
 ) -> None:
     upsert_user(user)
+
     user_display = user.full_name or user.first_name or f"User {user.id}"
+
     loading_msg = await context.bot.send_message(
         chat_id=chat_id,
         text=f"Generating QR (₹{amount}) for {user_display}...",
     )
+
     for frame in ("▰▱▱▱", "▰▰▱▱", "▰▰▰▱", "▰▰▰▰"):
         try:
             await loading_msg.edit_text(
                 f"💳 Preparing your secure payment QR\n\n"
-                f"👤 {user_display}\n💰 Amount: ₹{amount}\n\n{frame}"
+                f"👤 {user_display}\n"
+                f"💰 Amount: ₹{amount}\n\n"
+                f"{frame}"
             )
         except TelegramError:
             pass
+
         await asyncio.sleep(0.22)
 
     current_upi = get_current_upi()
+
     trx_id = create_transaction(
         user_id=user.id,
         plan_id=plan_id,
@@ -1528,7 +1692,12 @@ async def start_qr_payment(
         upi_id=current_upi,
         selected_plans=selected_plans,
     )
-    update_user_state(user.id, mode="awaiting_screenshot", active_trx_id=trx_id)
+
+    update_user_state(
+        user.id,
+        mode="awaiting_screenshot",
+        active_trx_id=trx_id,
+    )
 
     try:
         await loading_msg.delete()
@@ -1536,8 +1705,11 @@ async def start_qr_payment(
         pass
 
     plan_label = str(PLANS[plan_id]["name"])
+
     if plan_id == 16 and selected_plans:
-        picked_names = ", ".join(PLANS[p]["name"] for p in selected_plans)
+        picked_names = ", ".join(
+            PLANS[p]["name"] for p in selected_plans
+        )
         plan_label = f"{plan_label} [{picked_names}]"
 
     qr_buf = generate_upi_qr_buffer(
@@ -1548,6 +1720,7 @@ async def start_qr_payment(
     )
 
     heading = to_bold_sans("PAYMENT PAGE")
+
     parts: list[tuple[str, str | None]] = [
         ("💳 ", "card_1"),
         (f"{heading}\n", None),
@@ -1571,6 +1744,7 @@ async def start_qr_payment(
             None,
         ),
     ]
+
 
     keyboard = InlineKeyboardMarkup(
         [
