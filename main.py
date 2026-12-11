@@ -178,7 +178,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙢𝙤𝙢 𝙖𝙣𝙙 𝙨𝙤𝙣 ❤️😘",
         "price": 49,
         "video_count": "45,000+",
-        "image": "https://i.ibb.co/ZRqKVvRQ/course2.jpg",
+        "image": "https://ibb.co/ZRqKVvRQ",
         "videos": [
             "https://videotourl.com/videos/1791609530271-d1845e11-78bd-4465-a0e3-3e0dd57fb424.mp4",
             "https://videotourl.com/videos/1791610410648-c50ab2d2-b1b2-4998-8f5f-43a5f719b603.mp4",
@@ -191,7 +191,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙘𝙝𝙞𝙡𝙙 𝙥𝙖𝙘𝙠 ( 𝙣𝙚𝙬 ) 💗🔥",
         "price": 70,
         "video_count": "70,000+",
-        "image": "https://i.ibb.co/21H7BGM2/course3.jpg",
+        "image": "https://ibb.co/21H7BGM2",
         "videos": [
             "https://videotourl.com/videos/1791598226633-9d219b40-bf0b-4774-b493-6449c47d5ef1.mp4",
             "https://videotourl.com/videos/1791598035486-79178a34-a631-49d2-870e-ff3425f1c058.mp4",
@@ -203,7 +203,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙝𝙤𝙩 𝙗𝙝𝙖𝙗𝙝𝙞 🥵💦",
         "price": 50,
         "video_count": "40,000+",
-        "image": "https://i.ibb.co/QF2v05qK/course4.jpg",
+        "image": "https://ibb.co/N6wzXDHw",
         "videos": [
             "https://videotourl.com/videos/1791598317965-12b2368c-6035-4e43-b708-df28bcd246b6.mp4",
             "https://videotourl.com/videos/1791609986226-0b727823-bf05-42b7-80e8-c949f04b95ab.mp4",
@@ -215,7 +215,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙗𝙖𝙖𝙥 𝙖𝙪𝙧 𝙗𝙚𝙩𝙞 🔥👀",
         "price": 45,
         "video_count": "30,000+",
-        "image": "https://i.ibb.co/5X0hc5dd/course5.jpg",
+        "image": "https://ibb.co/5X0hc5dd",
         "videos": [
             "https://videotourl.com/videos/1791609855846-9b6bac98-1fcf-4d60-b612-3e5abaf6be7e.mp4",
             "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
@@ -226,7 +226,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙗𝙝𝙖𝙞 𝙗𝙚𝙝𝙖𝙣🥵❤️",
         "price": 50,
         "video_count": "56,000+",
-        "image": "https://i.ibb.co/HLw36KQ4/course6.jpg",
+        "image": "https://ibb.co/9kKCd6ZF",
         "videos": [
             "https://videotourl.com/videos/1791611037316-4db456f2-f82c-4468-9f48-381341ed6e55.mp4",
             "https://videotourl.com/videos/1791611085614-c863517b-d989-4d6f-b6ef-d23db0b73f5a.mp4",
@@ -238,7 +238,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙜𝙞𝙧𝙡𝙨 𝙬𝙞𝙩𝙝 𝙖𝙣𝙞𝙢𝙖𝙡𝙨 🔥❤️",
         "price": 60,
         "video_count": "67,000+",
-        "image": "https://i.ibb.co/9kKCd6ZF/course7.jpg",
+        "image": "https://ibb.co/WNP6gCzD",
         "videos": [
             "https://videotourl.com/videos/1791611423923-36dbbbf3-84c1-4754-a7e4-dc05798eaa03.mp4",
             "https://videotourl.com/videos/1791611350514-052fe889-5ac7-4446-91ef-2f928070e131.mp4",
@@ -250,7 +250,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙧@𝙥𝙚 𝙫𝙞𝙙𝙚𝙤𝙨 ( 𝙣𝙚𝙬 ) 💗💦",
         "price": 70,
         "video_count": "18,000+",
-        "image": "https://i.ibb.co/C5KZBm7f/course8.jpg",
+        "image": "https://ibb.co/QF2v05qK",
         "videos": [
             "https://videotourl.com/videos/1791611713436-2f106a4b-9ee1-4d9b-8e06-c30a0fe309e7.mp4",
             "https://videotourl.com/videos/1791611779829-f05b75a9-65c7-441d-ad89-5d5f15301b01.mp4",
@@ -261,7 +261,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "2 𝙡𝙖𝙠𝙝 𝙢𝙞𝙭 𝙘𝙤𝙣𝙩𝙚𝙣𝙩 ❤️🥵",
         "price": 90,
         "video_count": "70,000+",
-        "image": "https://i.ibb.co/qFhKnzcH/course9.jpg",
+        "image": "https://ibb.co/zVvdkf09",
         "videos": [
             "https://videotourl.com/videos/1791611593469-187437c5-8f84-41c6-afa1-3d61feb9ff72.mp4",
             "https://videotourl.com/videos/1791611552865-c2cf6f7d-1544-4c34-9bdb-5e5fb2092584.mp4",
@@ -272,7 +272,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙗𝙞𝙜 𝙖𝙨𝙨 𝙜𝙞𝙧𝙡 🥵💦",
         "price": 55,
         "video_count": "35,000+",
-        "image": "https://i.ibb.co/Fb6S1mYg/course1.jpg",
+        "image": "https://ibb.co/mrgB6Xhm",
         "videos": [
             "https://videotourl.com/videos/1791607740001-dfef0130-88bb-4ca0-948d-b857ba8fc867.mp4",
             "https://videotourl.com/videos/1791607674607-203922d8-e261-4085-90fc-4be2fd62a6fb.mp4",
@@ -283,7 +283,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙤𝙪𝙩𝙙𝙤𝙤𝙧 𝙞𝙣𝙙𝙞𝙖𝙣 ❤️😘",
         "price": 65,
         "video_count": "42,000+",
-        "image": "https://i.ibb.co/ZRqKVvRQ/course2.jpg",
+        "image": "https://ibb.co/RT2jfWR4",
         "videos": [
             "https://videotourl.com/videos/1791609530271-d1845e11-78bd-4465-a0e3-3e0dd57fb424.mp4",
             "https://videotourl.com/videos/1791610410648-c50ab2d2-b1b2-4998-8f5f-43a5f719b603.mp4",
@@ -294,7 +294,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙥𝙪𝙧𝙚 𝙢𝙖𝙡𝙡𝙪 ❤️",
         "price": 55,
         "video_count": "28,000+",
-        "image": "https://i.ibb.co/21H7BGM2/course3.jpg",
+        "image": "https://ibb.co/HTmyjRXH",
         "videos": [
             "https://videotourl.com/videos/1791598226633-9d219b40-bf0b-4774-b493-6449c47d5ef1.mp4",
             "https://videotourl.com/videos/1791598035486-79178a34-a631-49d2-870e-ff3425f1c058.mp4",
@@ -305,7 +305,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙙𝙚𝙨𝙞 𝙢𝙢𝙨 𝙞𝙣𝙙𝙞𝙖𝙣 💗🔥",
         "price": 60,
         "video_count": "38,000+",
-        "image": "https://i.ibb.co/QF2v05qK/course4.jpg",
+        "image": "https://ibb.co/xZSmNhw",
         "videos": [
             "https://videotourl.com/videos/1791598317965-12b2368c-6035-4e43-b708-df28bcd246b6.mp4",
             "https://videotourl.com/videos/1791609986226-0b727823-bf05-42b7-80e8-c949f04b95ab.mp4",
@@ -316,7 +316,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙨𝙡𝙚𝙚𝙥𝙞𝙣𝙜 𝙢𝙤𝙢 𝙨𝙞𝙨 🔥💦",
         "price": 60,
         "video_count": "31,000+",
-        "image": "https://i.ibb.co/5X0hc5dd/course5.jpg",
+        "image": "https://ibb.co/LzcfYkB3",
         "videos": [
             "https://videotourl.com/videos/1791609855846-9b6bac98-1fcf-4d60-b612-3e5abaf6be7e.mp4",
             "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
@@ -327,7 +327,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "name": "𝙥𝙪𝙧𝙚 𝙧@𝙣𝙙𝙞 𝙘𝙤𝙡𝙡𝙚𝙘𝙩𝙞𝙤𝙣 🥵💗",
         "price": 65,
         "video_count": "60,000+",
-        "image": "https://i.ibb.co/HLw36KQ4/course6.jpg",
+        "image": "https://ibb.co/3YrYcymZ",
         "videos": [
             "https://videotourl.com/videos/1791611037316-4db456f2-f82c-4468-9f48-381341ed6e55.mp4",
             "https://videotourl.com/videos/1791611085614-c863517b-d989-4d6f-b6ef-d23db0b73f5a.mp4",
