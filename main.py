@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import logging
+import os
 import re
 import secrets
 import sqlite3
@@ -33,10 +34,16 @@ from telegram.ext import (
 # 1. CENTRAL CONFIGURATION (EDIT EVERYTHING HERE WITHOUT TOUCHING BOT LOGIC)
 # ==============================================================================
 
-BOT_TOKEN: str = "9098658041:AAE7mw_7GBdca1asUVPnl0V5NgOeXvOTGk"
+# Set BOT_TOKEN in your hosting provider's environment variables.
+# The token previously present in the uploaded file should be revoked via BotFather.
+BOT_TOKEN: str = os.getenv("BOT_TOKEN", "9098658041:AAHzBcLpoRYOXvSTXocP0P7SYkPrSuSfUGA").strip()
 ADMIN_IDS: list[int] = [
-    9291817425,  # Replace with your Telegram numeric user ID(s)
+    int(value.strip())
+    for value in os.getenv("ADMIN_IDS", "9291817425").split(",")
+    if value.strip().isdigit()
 ]
+if len(ADMIN_IDS) > 3:
+    raise ValueError("A maximum of 3 admin Telegram user IDs is allowed.")
 
 UPI_ID: str = "yourupi@okaxis"
 UPI_PAYEE_NAME: str = "Premium Store"
@@ -763,8 +770,9 @@ async def send_rich_photo(
     photo: str,
     parts: list[tuple[str, str | None]],
     reply_markup: InlineKeyboardMarkup | None = None,
+    protect_content: bool = False,
 ) -> Any:
-    """Send a photo with custom emoji caption entities; gracefully fall back if needed."""
+    """Send a photo; optionally disable forwarding/saving in supported Telegram clients."""
     caption, entities = build_custom_emoji_text(parts)
     try:
         return await bot.send_photo(
@@ -773,6 +781,7 @@ async def send_rich_photo(
             caption=caption,
             caption_entities=entities if entities else None,
             reply_markup=reply_markup,
+            protect_content=protect_content,
         )
     except BadRequest as exc:
         if "CUSTOM_EMOJI" in str(exc).upper() or "EMOJI" in str(exc).upper():
@@ -782,6 +791,7 @@ async def send_rich_photo(
                 photo=photo,
                 caption=caption,
                 reply_markup=reply_markup,
+                protect_content=protect_content,
             )
         raise
 
@@ -827,35 +837,173 @@ def format_elapsed_delivery(created_iso: str | None, processed_iso: str | None) 
 # 4. MENUS & KEYBOARD BUILDERS
 # ==============================================================================
 
+
+# ==============================================================================
+# BUTTON STYLE + FONT HELPERS
+# Requires python-telegram-bot >= 22.7 (style support).
+# ==============================================================================
+
+_FANCY_BUTTON_TRANSLATION = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    "𝘼𝘽𝘾𝘿𝙀𝙁𝙂𝙃𝙄𝙅𝙆𝙇𝙈𝙉𝙊𝙋𝙌𝙍𝙎𝙏𝙐𝙑𝙒𝙓𝙔𝙕𝙖𝙗𝙘𝙙𝙚𝙛𝙜𝙝𝙞𝙟𝙠𝙡𝙢𝙣𝙤𝙥𝙦𝙧𝙨𝙩𝙪𝙫𝙬𝙭𝙮𝙯",
+)
+
+
+def fancy_button_text(value: Any) -> str:
+    """Convert Latin button text to the requested sans-serif bold italic style."""
+    return str(value).translate(_FANCY_BUTTON_TRANSLATION)
+
+
+def make_button(*, text: str, callback_data: str | None = None,
+                url: str | None = None, style: str | None = None) -> InlineKeyboardButton:
+    """Create a styled button and keep callback/url payloads unchanged."""
+    raw = str(text)
+    route = (callback_data or "").lower()
+    label = raw.lower()
+
+    if style is None:
+        # Back/Previous/Next buttons stay blue even when their callback opens a plan page.
+        if any(x in label for x in ("back", "previous", "next")):
+            style = "primary"
+        elif route.startswith(("plan_open:", "p16_toggle:", "p16_locked", "demo_start:")) or "demo" in label or "check plans" in label:
+            style = "danger"
+        elif route.startswith(("pay_start:", "pay_verify:", "p16_continue", "adm_approve:")) or "buy" in label or "verify" in label or "approve" in label:
+            style = "success"
+        elif route.startswith("adm_reject:") or "reject" in label or "cancel" in label:
+            style = "danger"
+        elif route == "menu_proofs" or "proof" in label or "review" in label:
+            style = "success"
+        elif route in ("menu_support", "menu_profile", "menu_home") or any(x in label for x in ("support", "profile")):
+            style = "primary"
+        else:
+            style = "primary"
+
+    kwargs: dict[str, Any] = {"text": fancy_button_text(raw), "style": style}
+    if callback_data is not None:
+        kwargs["callback_data"] = callback_data
+    if url is not None:
+        kwargs["url"] = url
+    return InlineKeyboardButton(**kwargs)
+
+
+# Used only when a plan does not already have its own image URL in PLANS.
+# Replace these sample URLs with your own pack images whenever ready.
+PLAN_PLACEHOLDER_IMAGES = {
+    pid: f"https://picsum.photos/seed/plan-pack-{pid}/900/1200"
+    for pid in range(1, 18) if pid != 16
+}
+
+
+def get_plan_image(plan_id: int, plan: dict[str, Any]) -> str:
+    configured = plan.get("image")
+    return str(configured or PLAN_PLACEHOLDER_IMAGES.get(plan_id, ""))
+
+
+def ensure_review_config_table() -> None:
+    """Create the single-row review message configuration table if needed."""
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS review_config (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                source_chat_id INTEGER,
+                source_message_id INTEGER,
+                updated_at TEXT
+            )
+            """
+        )
+        conn.execute("INSERT OR IGNORE INTO review_config (id) VALUES (1)")
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def build_main_menu_keyboard() -> InlineKeyboardMarkup:
-    """21 inline buttons: 17 plans + Demo + Proofs + Support + My Profile."""
+    """Main menu with 17 plans and colourful navigation buttons."""
+
     rows: list[list[InlineKeyboardButton]] = []
+
+    # All 17 plans with name, dot and price
     for plan_id in range(1, 18):
         plan = PLANS.get(plan_id)
+
         if plan:
-            rows.append(
-                [InlineKeyboardButton(text=str(plan["name"]), callback_data=f"plan_open:{plan_id}")]
-            )
-    rows.append([InlineKeyboardButton(text="🎬 Demo", callback_data="demo_menu")])
-    rows.append(
-        [
-            InlineKeyboardButton(text="✅ Proofs", callback_data="menu_proofs"),
-            InlineKeyboardButton(text="💬 Support", callback_data="menu_support"),
-        ]
-    )
-    rows.append([InlineKeyboardButton(text="👤 My Profile", callback_data="menu_profile")])
+            plan_name = str(plan.get("name", f"Plan {plan_id}"))
+            plan_price = plan.get("price", 0)
+
+            rows.append([
+                make_button(
+                    text=f"📦 {plan_name}  🔴  ₹{plan_price}",
+                    callback_data=f"plan_open:{plan_id}",
+                    style="danger"
+                )
+            ])
+
+    # Demo button
+    rows.append([
+        make_button(
+            text="🎬 WATCH DEMO",
+            callback_data="demo_menu",
+            style="danger"
+        )
+    ])
+
+    # Reviews button
+    rows.append([
+        make_button(
+            text="⭐ CUSTOMER REVIEWS",
+            callback_data="menu_reviews",
+            style="success"
+        )
+    ])
+
+    # Proofs and Support
+    rows.append([
+        make_button(
+            text="✅ PAYMENT PROOFS",
+            callback_data="menu_proofs",
+            style="success"
+        ),
+        make_button(
+            text="💬 SUPPORT",
+            callback_data="menu_support",
+            style="primary"
+        )
+    ])
+
+    # Profile button
+    rows.append([
+        make_button(
+            text="👤 MY PROFILE",
+            callback_data="menu_profile",
+            style="primary"
+        )
+    ])
+
     return InlineKeyboardMarkup(rows)
 
 
 def build_check_plans_only_keyboard() -> InlineKeyboardMarkup:
-    """Menu containing ONLY the 17 plan buttons (used by CHECK PLANS)."""
+    """CHECK PLANS menu with only 17 colourful plan buttons."""
+
     rows: list[list[InlineKeyboardButton]] = []
+
     for plan_id in range(1, 18):
         plan = PLANS.get(plan_id)
+
         if plan:
-            rows.append(
-                [InlineKeyboardButton(text=str(plan["name"]), callback_data=f"plan_open:{plan_id}")]
-            )
+            plan_name = str(plan.get("name", f"Plan {plan_id}"))
+            plan_price = plan.get("price", 0)
+
+            rows.append([
+                make_button(
+                    text=f"📦 {plan_name}  🔴  ₹{plan_price}",
+                    callback_data=f"plan_open:{plan_id}",
+                    style="danger"
+                )
+            ])
+
     return InlineKeyboardMarkup(rows)
 
 
@@ -869,18 +1017,19 @@ def build_main_demo_menu_keyboard() -> InlineKeyboardMarkup:
         if plan:
             rows.append(
                 [
-                    InlineKeyboardButton(
+                    make_button(
                         text=f"Demo 🎬 {plan['name']}",
                         callback_data=f"demo_start:{plan_id}",
+                        style="danger",
                     )
                 ]
             )
-    rows.append([InlineKeyboardButton(text="◀️ Back", callback_data="menu_home")])
+    rows.append([make_button(text="◀️ Back", callback_data="menu_home")])
     return InlineKeyboardMarkup(rows)
 
 
 def build_admin_panel_keyboard() -> InlineKeyboardMarkup:
-    """Four admin buttons: Change UPI, Broadcast, Run Promo, Set Promo Message."""
+    """Admin controls for UPI, broadcast, promo and review message."""
     conn = get_db_connection()
     try:
         promo = conn.execute("SELECT is_running FROM promo_config WHERE id = 1").fetchone()
@@ -890,15 +1039,18 @@ def build_admin_panel_keyboard() -> InlineKeyboardMarkup:
 
     rows = [
         [
-            InlineKeyboardButton(text="💳 Change UPI", callback_data="adm_change_upi"),
-            InlineKeyboardButton(text="📢 Broadcast", callback_data="adm_broadcast"),
+            make_button(text="💳 Change UPI", callback_data="adm_change_upi"),
+            make_button(text="📢 Broadcast", callback_data="adm_broadcast"),
         ],
         [
-            InlineKeyboardButton(
+            make_button(
                 text="⏹ Stop Promo" if is_running else "🚀 Run Promo",
                 callback_data="adm_stop_promo" if is_running else "adm_run_promo",
             ),
-            InlineKeyboardButton(text="📝 Set Promo Message", callback_data="adm_set_promo"),
+            make_button(text="📝 Set Promo Message", callback_data="adm_set_promo"),
+        ],
+        [
+            make_button(text="⭐ Set Review Message", callback_data="adm_set_review", style="success"),
         ],
     ]
     return InlineKeyboardMarkup(rows)
@@ -915,6 +1067,7 @@ async def send_main_menu(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> No
         photo=START_IMAGE,
         parts=parts,
         reply_markup=build_main_menu_keyboard(),
+        protect_content=True,
     )
 
 
@@ -969,20 +1122,20 @@ async def open_plan_page(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_
     keyboard = InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(
+                make_button(
                     text=f"BUY NOW (₹{plan['price']})",
                     callback_data=f"pay_start:{plan_id}",
                 )
             ],
-            [InlineKeyboardButton(text="🎬 DEMO", callback_data=f"demo_start:{plan_id}")],
-            [InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")],
+            [make_button(text="🎬 DEMO", callback_data=f"demo_start:{plan_id}")],
+            [make_button(text="◀️ BACK TO MENU", callback_data="menu_home")],
         ]
     )
 
     await send_rich_photo(
         bot=context.bot,
         chat_id=chat_id,
-        photo=str(plan["image"]),
+        photo=get_plan_image(plan_id, plan),
         parts=parts,
         reply_markup=keyboard,
     )
@@ -994,7 +1147,7 @@ def eligible_bundle_plan_ids() -> list[int]:
     return [
         pid
         for pid, p in PLANS.items()
-        if pid not in (16, 17) and int(p["price"]) < 60
+        if pid not in (16, 17) and int(p["price"]) < 50
     ]
 
 
@@ -1006,9 +1159,10 @@ def build_plan_16_keyboard(selected: list[int]) -> InlineKeyboardMarkup:
         marker = "✅ " if is_sel else "➕ "
         rows.append(
             [
-                InlineKeyboardButton(
+                make_button(
                     text=f"{marker}{p['name']} (₹{p['price']})",
                     callback_data=f"p16_toggle:{pid}",
+                    style="success" if is_sel else "primary",
                 )
             ]
         )
@@ -1016,23 +1170,24 @@ def build_plan_16_keyboard(selected: list[int]) -> InlineKeyboardMarkup:
     if len(selected) == 4:
         rows.append(
             [
-                InlineKeyboardButton(
+                make_button(
                     text="🔓 CONTINUE TO PAYMENT (₹120)",
                     callback_data="p16_continue",
+                    style="success",
                 )
             ]
         )
     else:
         rows.append(
             [
-                InlineKeyboardButton(
+                make_button(
                     text=f"🔒 Select 4 Packs ({len(selected)}/4)",
                     callback_data="p16_locked",
                 )
             ]
         )
 
-    rows.append([InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")])
+    rows.append([make_button(text="◀️ BACK TO MENU", callback_data="menu_home")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -1044,14 +1199,13 @@ async def open_plan_16_selector(context: ContextTypes.DEFAULT_TYPE, chat_id: int
         ("👑 ", "crown_1"),
         (f"{heading}\n\n", None),
         ("💎 ", "diamond_3"),
-        ("Choose any 4 different plans priced below ₹60.\n", None),
+        ("Choose any 4 different plans priced below ₹50.\n", None),
         ("Current Selection Count: 0/4\n", None),
         ("CONTINUE TO PAYMENT will unlock once 4 packs are selected.", None),
     ]
-    await send_rich_photo(
+    await send_rich_message(
         bot=context.bot,
         chat_id=chat_id,
-        photo=str(plan16["image"]),
         parts=parts,
         reply_markup=build_plan_16_keyboard([]),
     )
@@ -1077,7 +1231,7 @@ async def handle_plan_16_callback(
             return
         pid = int(pid_str)
         if pid not in eligible_bundle_plan_ids():
-            await query.answer("This plan is not eligible (must be under ₹60).", show_alert=True)
+            await query.answer("This plan is not eligible (must be under ₹50).", show_alert=True)
             return
 
         state = get_user_state(user_id)
@@ -1096,13 +1250,13 @@ async def handle_plan_16_callback(
         heading = to_bold_sans(str(PLANS[16]["name"]))
         caption = (
             f"👑 {heading}\n\n"
-            f"Select 4 different plans priced below ₹60.\n"
+            f"Select 4 different plans priced below ₹50.\n"
             f"Current Selection Count: {len(selected)}/4"
         )
         if query.message:
             try:
-                await query.message.edit_caption(
-                    caption=caption,
+                await query.message.edit_text(
+                    text=caption,
                     reply_markup=build_plan_16_keyboard(selected),
                 )
             except BadRequest:
@@ -1158,19 +1312,19 @@ async def open_plan_17_page(context: ContextTypes.DEFAULT_TYPE, chat_id: int) ->
     keyboard = InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(
+                make_button(
                     text=f"BUY NOW (₹{plan17['price']})",
                     callback_data="pay_start:17",
                 )
             ],
-            [InlineKeyboardButton(text="🖼 OPEN VIP GALLERY", callback_data="vip_gal:0")],
-            [InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")],
+            [make_button(text="🖼 OPEN VIP GALLERY", callback_data="vip_gal:0")],
+            [make_button(text="◀️ BACK TO MENU", callback_data="menu_home")],
         ]
     )
     await send_rich_photo(
         bot=context.bot,
         chat_id=chat_id,
-        photo=str(plan17["image"]),
+        photo=get_plan_image(17, plan17),
         parts=parts,
         reply_markup=keyboard,
     )
@@ -1193,25 +1347,22 @@ async def show_vip_gallery_image(
     caption = f"👑 {heading}\nImage {safe_idx + 1} of {total}"
 
     nav_row = [
-        InlineKeyboardButton(text="◀️ Previous", callback_data=f"vip_gal:{(safe_idx - 1) % total}"),
-        InlineKeyboardButton(text="Next ▶️", callback_data=f"vip_gal:{(safe_idx + 1) % total}"),
+        make_button(text="◀️ Previous", callback_data=f"vip_gal:{(safe_idx - 1) % total}"),
+        make_button(text="Next ▶️", callback_data=f"vip_gal:{(safe_idx + 1) % total}"),
     ]
     keyboard = InlineKeyboardMarkup(
         [
             nav_row,
-            [InlineKeyboardButton(text=f"BUY NOW (₹{PLANS[17]['price']})", callback_data="pay_start:17")],
-            [InlineKeyboardButton(text="◀️ BACK TO VIP PACK", callback_data="plan_open:17")],
+            [make_button(text=f"BUY NOW (₹{PLANS[17]['price']})", callback_data="pay_start:17", style="success")],
+            [make_button(text="◀️ BACK TO VIP PACK", callback_data="plan_open:17")],
         ]
     )
 
-    if query.message and query.message.photo:
+    # Replace the previous gallery image with a protected one. Telegram cannot
+    # add protect_content while editing an existing unprotected message.
+    if query.message:
         try:
-            await query.message.edit_media(
-                media=InputMediaPhoto(media=img_url, caption=caption),
-                reply_markup=keyboard,
-            )
-            await query.answer()
-            return
+            await query.message.delete()
         except TelegramError:
             pass
 
@@ -1233,6 +1384,7 @@ async def send_demo_video_item(
     chat_id: int,
     plan_id: int,
     demo_index: int,
+    old_message_id: int | None = None,
 ) -> None:
     plan = PLANS.get(plan_id)
     if not plan:
@@ -1245,44 +1397,44 @@ async def send_demo_video_item(
             text=f"No demo videos configured for {plan['name']}.",
         )
         return
+    if demo_index < 0 or demo_index >= total:
+        return
+
+    # Remove the previous protected demo before showing the next/previous one.
+    if old_message_id is not None:
+        try:
+            await context.bot.delete_message(chat_id=chat_id, message_id=old_message_id)
+        except TelegramError as exc:
+            logger.info("Previous demo message could not be deleted: %s", exc)
 
     current_num = demo_index + 1
-    video_url = demos[demo_index]
     caption = (
-        f"Plan Name: {plan['name']}\n"
-        f"Total Available Demo Videos: {total}\n"
-        f"Currently Watching: Demo {current_num}/{total}"
+        f"🎬 {plan['name']}\n"
+        f"Demo {current_num} of {total}\n\n"
+        "This is a preview. Select an option below to continue."
     )
-
-    if demo_index == 0:
-        nav_row = [
-            InlineKeyboardButton(text="NEXT DEMO ▶️", callback_data=f"demo_step:{plan_id}:1"),
-            InlineKeyboardButton(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}"),
-        ]
-    else:
-        nav_row = [
-            InlineKeyboardButton(text="◀️ PREVIOUS DEMO", callback_data=f"demo_step:{plan_id}:{demo_index - 1}"),
-            InlineKeyboardButton(text="NEXT DEMO ▶️", callback_data=f"demo_step:{plan_id}:{demo_index + 1}"),
-            InlineKeyboardButton(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}"),
-        ]
-
-    # Send the video via media group as required while attaching navigation buttons right below
+    nav_row: list[InlineKeyboardButton] = []
+    if demo_index > 0:
+        nav_row.append(make_button(text="◀️ PREVIOUS", callback_data=f"demo_step:{plan_id}:{demo_index - 1}"))
+    if demo_index < total - 1:
+        nav_row.append(make_button(text="NEXT DEMO ▶️", callback_data=f"demo_step:{plan_id}:{demo_index + 1}"))
+    keyboard_rows = [nav_row] if nav_row else []
+    keyboard_rows.append([make_button(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")])
     try:
-        await context.bot.send_media_group(
+        await context.bot.send_video(
             chat_id=chat_id,
-            media=[InputMediaVideo(media=video_url, caption=caption)],
-        )
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text=f"Demo {current_num}/{total} — {plan['name']}",
-            reply_markup=InlineKeyboardMarkup([nav_row]),
+            video=demos[demo_index],
+            caption=caption,
+            reply_markup=InlineKeyboardMarkup(keyboard_rows),
+            protect_content=True,
+            supports_streaming=True,
         )
     except TelegramError as exc:
         logger.error("Error sending demo %d for plan %s: %s", current_num, plan_id, exc)
         await context.bot.send_message(
             chat_id=chat_id,
             text=f"Unable to load Demo {current_num}/{total} for {plan['name']}. Please try again.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")]]),
+            reply_markup=InlineKeyboardMarkup([[make_button(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")]]),
         )
 
 
@@ -1309,15 +1461,24 @@ async def handle_demo_step(
         )
         keyboard = InlineKeyboardMarkup(
             [
-                [InlineKeyboardButton(text=f"BUY NOW (₹{plan['price']})", callback_data=f"pay_start:{plan_id}")],
-                [InlineKeyboardButton(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")],
+                [make_button(text=f"BUY NOW (₹{plan['price']})", callback_data=f"pay_start:{plan_id}", style="success")],
+                [make_button(text="◀️ BACK TO PLAN", callback_data=f"plan_open:{plan_id}")],
             ]
         )
+        if query.message:
+            try:
+                await query.message.delete()
+            except TelegramError:
+                pass
         await context.bot.send_message(chat_id=chat_id, text=end_msg, reply_markup=keyboard)
         return
 
     await query.answer()
-    await send_demo_video_item(context=context, chat_id=chat_id, plan_id=plan_id, demo_index=target_index)
+    await send_demo_video_item(
+        context=context, chat_id=chat_id, plan_id=plan_id,
+        demo_index=target_index,
+        old_message_id=query.message.message_id if query.message else None,
+    )
 
 
 # ==============================================================================
@@ -1338,13 +1499,15 @@ async def start_qr_payment(
         chat_id=chat_id,
         text=f"Generating QR (₹{amount}) for {user_display}...",
     )
-    await asyncio.sleep(0.6)
-    for dots in (".", "..", "..."):
+    for frame in ("▰▱▱▱", "▰▰▱▱", "▰▰▰▱", "▰▰▰▰"):
         try:
-            await loading_msg.edit_text(f"Generating QR (₹{amount}) for {user_display}{dots}")
+            await loading_msg.edit_text(
+                f"💳 Preparing your secure payment QR\n\n"
+                f"👤 {user_display}\n💰 Amount: ₹{amount}\n\n{frame}"
+            )
         except TelegramError:
             pass
-        await asyncio.sleep(0.25)
+        await asyncio.sleep(0.22)
 
     current_upi = get_current_upi()
     trx_id = create_transaction(
@@ -1384,24 +1547,24 @@ async def start_qr_payment(
         ("🪙 ", "coin_1"),
         (f"UPI ID - {current_upi}\n", None),
         ("👤 ", "diamond_1"),
-        (f"Name - {user_display}\n", None),
+        (f"Payee Name - {UPI_PAYEE_NAME}\n", None),
         ("⭐ ", "star_1"),
-        (f"TRX ID - {trx_id}\n\n", None),
+        (f"TRX ID: {trx_id}\n\n", None),
         (
-            "Instructions 👇🏻\n"
-            "1. Scan the QR code.\n"
-            "2. Pay the required amount.\n"
-            "3. Take a screenshot of the payment.\n"
-            "4. Click on Verify My Payment.\n"
-            "5. Upload your payment screenshot.",
+            "PAYMENT STEPS\n"
+            "1. Scan this QR using any UPI app.\n"
+            "2. Confirm the amount and pay.\n"
+            "3. Tap Verify My Payment below.\n"
+            "4. Upload the payment receipt screenshot.\n\n"
+            "Keep your Transaction ID for reference.",
             None,
         ),
     ]
 
     keyboard = InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton(text="✅ Verify My Payment", callback_data=f"pay_verify:{trx_id}")],
-            [InlineKeyboardButton(text="❌ Cancel Purchase", callback_data=f"pay_cancel:{trx_id}")],
+            [make_button(text="✅ Verify My Payment", callback_data=f"pay_verify:{trx_id}", style="success")],
+            [make_button(text="❌ Cancel Purchase", callback_data=f"pay_cancel:{trx_id}")],
         ]
     )
 
@@ -1463,7 +1626,7 @@ async def handle_cancel_purchase(
         chat_id=chat_id,
         text=f"Transaction {trx_id} has been cancelled.",
         reply_markup=InlineKeyboardMarkup(
-            [[InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")]]
+            [[make_button(text="◀️ BACK TO MENU", callback_data="menu_home")]]
         ),
     )
 
@@ -1539,8 +1702,8 @@ async def handle_payment_screenshot_message(
     admin_kb = InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(text="✅ APPROVE", callback_data=f"adm_approve:{trx_id}"),
-                InlineKeyboardButton(text="❌ REJECT", callback_data=f"adm_reject:{trx_id}"),
+                make_button(text="✅ APPROVE", callback_data=f"adm_approve:{trx_id}", style="success"),
+                make_button(text="❌ REJECT", callback_data=f"adm_reject:{trx_id}", style="danger"),
             ]
         ]
     )
@@ -1694,7 +1857,7 @@ async def handle_admin_payment_decision(
                 if len(plans_to_grant) > 1
                 else "JOIN NOW"
             )
-            join_buttons.append([InlineKeyboardButton(text=label, url=str(p_info["channel_link"]))])
+            join_buttons.append([make_button(text=label, url=str(p_info["channel_link"]))])
 
     success_heading = to_bold_sans("PAYMENT SUCCESSFUL")
     buyer_parts: list[tuple[str, str | None]] = [
@@ -1729,7 +1892,7 @@ async def handle_admin_payment_decision(
         (f"Delivered In - {delivery_time_str}", None),
     ]
     check_plans_kb = InlineKeyboardMarkup(
-        [[InlineKeyboardButton(text="CHECK PLANS", callback_data="menu_check_plans")]]
+        [[make_button(text="CHECK PLANS", callback_data="menu_check_plans", style="danger")]]
     )
 
     for uid in recipient_ids:
@@ -1834,7 +1997,7 @@ async def send_user_profile(context: ContextTypes.DEFAULT_TYPE, chat_id: int, us
         chat_id=chat_id,
         parts=parts,
         reply_markup=InlineKeyboardMarkup(
-            [[InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")]]
+            [[make_button(text="◀️ BACK TO MENU", callback_data="menu_home")]]
         ),
     )
 
@@ -2100,6 +2263,11 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if data == "menu_home":
         await query.answer()
+        if query.message and (query.message.video or query.message.photo):
+            try:
+                await query.message.delete()
+            except TelegramError:
+                pass
         update_user_state(user.id, mode=None, active_trx_id=None)
         await send_main_menu(context, chat_id)
         return
@@ -2123,6 +2291,30 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await send_demo_selection_menu(context, chat_id)
         return
 
+    if data == "menu_reviews":
+        ensure_review_config_table()
+        conn = get_db_connection()
+        try:
+            review_row = conn.execute(
+                "SELECT source_chat_id, source_message_id FROM review_config WHERE id = 1"
+            ).fetchone()
+        finally:
+            conn.close()
+        if not review_row or not review_row["source_chat_id"] or not review_row["source_message_id"]:
+            await query.answer("Reviews have not been set by the admin yet.", show_alert=True)
+            return
+        await query.answer()
+        try:
+            await context.bot.copy_message(
+                chat_id=chat_id,
+                from_chat_id=int(review_row["source_chat_id"]),
+                message_id=int(review_row["source_message_id"]),
+            )
+        except TelegramError as exc:
+            logger.error("Unable to send review message: %s", exc)
+            await context.bot.send_message(chat_id=chat_id, text="Reviews are temporarily unavailable.")
+        return
+
     if data == "menu_proofs":
         await query.answer()
         await context.bot.send_message(
@@ -2130,8 +2322,8 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             text="View verified customer proofs here:",
             reply_markup=InlineKeyboardMarkup(
                 [
-                    [InlineKeyboardButton(text="✅ Open Proofs", url=PROOF_URL)],
-                    [InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")],
+                    [make_button(text="✅ Open Proofs", url=PROOF_URL)],
+                    [make_button(text="◀️ BACK TO MENU", callback_data="menu_home")],
                 ]
             ),
         )
@@ -2144,8 +2336,8 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             text="Need assistance? Reach our support team here:",
             reply_markup=InlineKeyboardMarkup(
                 [
-                    [InlineKeyboardButton(text="💬 Contact Support", url=SUPPORT_URL)],
-                    [InlineKeyboardButton(text="◀️ BACK TO MENU", callback_data="menu_home")],
+                    [make_button(text="💬 Contact Support", url=SUPPORT_URL)],
+                    [make_button(text="◀️ BACK TO MENU", callback_data="menu_home")],
                 ]
             ),
         )
@@ -2160,6 +2352,11 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         pid_raw = data.split(":", 1)[1]
         if pid_raw.isdigit() and int(pid_raw) in PLANS:
             await query.answer()
+            if query.message and query.message.video:
+                try:
+                    await query.message.delete()
+                except TelegramError:
+                    pass
             await open_plan_page(context, chat_id, user.id, int(pid_raw))
         else:
             await query.answer("Invalid plan.", show_alert=True)
@@ -2257,6 +2454,15 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             await context.bot.send_message(chat_id=chat_id, text="Send your promotional message.")
             return
 
+        if data == "adm_set_review":
+            update_user_state(user.id, mode="admin_awaiting_review")
+            await query.answer()
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="Send the review message now. You can send plain text, a photo with caption, or a video with caption.",
+            )
+            return
+
         if data == "adm_run_promo":
             conn = get_db_connection()
             try:
@@ -2340,6 +2546,29 @@ async def message_router(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             )
             return
 
+        if mode == "admin_awaiting_review":
+            ensure_review_config_table()
+            now_iso = datetime.now(timezone.utc).isoformat()
+            conn = get_db_connection()
+            try:
+                conn.execute(
+                    """
+                    UPDATE review_config
+                    SET source_chat_id = ?, source_message_id = ?, updated_at = ?
+                    WHERE id = 1
+                    """,
+                    (chat.id, message.message_id, now_iso),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            update_user_state(user.id, mode=None)
+            await message.reply_text(
+                "Review message saved. Users can now open it using the Reviews button.",
+                reply_markup=build_admin_panel_keyboard(),
+            )
+            return
+
         if mode == "admin_awaiting_promo":
             update_user_state(user.id, mode=None)
             now_iso = datetime.now(timezone.utc).isoformat()
@@ -2379,8 +2608,10 @@ async def message_router(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 
 def main() -> None:
-    if not BOT_TOKEN or BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
-        raise ValueError("Set BOT_TOKEN in the central configuration section at the top of main.py.")
+    if not BOT_TOKEN:
+        raise ValueError("Set BOT_TOKEN as an environment variable in your hosting dashboard.")
+    if not ADMIN_IDS or len(ADMIN_IDS) > 3:
+        raise ValueError("Configure between 1 and 3 numeric Telegram IDs in ADMIN_IDS.")
 
     init_db()
 
