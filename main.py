@@ -1187,22 +1187,25 @@ async def open_plan_page(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_
     )
 
 
+
 # --- SPECIAL 16TH PLAN: BUY ANY 4 PACKS FOR ₹120 ---
 
 def eligible_bundle_plan_ids() -> list[int]:
     return [
         pid
         for pid, p in PLANS.items()
-        if pid not in (16, 17) and int(p["price"]) < 50
+        if pid not in (16, 17) and int(p["price"]) <= 70
     ]
 
 
 def build_plan_16_keyboard(selected: list[int]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
+
     for pid in eligible_bundle_plan_ids():
         p = PLANS[pid]
         is_sel = pid in selected
         marker = "✅ " if is_sel else "➕ "
+
         rows.append(
             [
                 make_button(
@@ -1233,22 +1236,35 @@ def build_plan_16_keyboard(selected: list[int]) -> InlineKeyboardMarkup:
             ]
         )
 
-    rows.append([make_button(text="◀️ BACK TO MENU", callback_data="menu_home")])
+    rows.append([
+        make_button(
+            text="◀️ BACK TO MENU",
+            callback_data="menu_home",
+        )
+    ])
+
     return InlineKeyboardMarkup(rows)
 
 
-async def open_plan_16_selector(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int) -> None:
+async def open_plan_16_selector(
+    context: ContextTypes.DEFAULT_TYPE,
+    chat_id: int,
+    user_id: int,
+) -> None:
     update_user_state(user_id, bundle_selected=[])
+
     plan16 = PLANS[16]
     heading = to_bold_sans(str(plan16["name"]))
+
     parts: list[tuple[str, str | None]] = [
         ("👑 ", "crown_1"),
         (f"{heading}\n\n", None),
         ("💎 ", "diamond_3"),
-        ("Choose any 4 different plans priced below ₹50.\n", None),
+        ("Choose any 4 different plans priced at ₹70 or below.\n", None),
         ("Current Selection Count: 0/4\n", None),
         ("CONTINUE TO PAYMENT will unlock once 4 packs are selected.", None),
     ]
+
     await send_rich_message(
         bot=context.bot,
         chat_id=chat_id,
@@ -1258,47 +1274,78 @@ async def open_plan_16_selector(context: ContextTypes.DEFAULT_TYPE, chat_id: int
 
 
 async def handle_plan_16_callback(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, data: str
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    data: str,
 ) -> None:
     query = update.callback_query
     user_id = query.from_user.id
-    chat_id = query.message.chat_id if query.message else update.effective_chat.id
+    chat_id = (
+        query.message.chat_id
+        if query.message
+        else update.effective_chat.id
+    )
 
     if data == "p16_locked":
         state = get_user_state(user_id)
         cnt = len(state["bundle_selected"])
-        await query.answer(f"Select {4 - cnt} more eligible pack(s) to unlock.", show_alert=True)
+
+        await query.answer(
+            f"Select {4 - cnt} more eligible pack(s) to unlock.",
+            show_alert=True,
+        )
         return
 
     if data.startswith("p16_toggle:"):
         pid_str = data.split(":", 1)[1]
+
         if not pid_str.isdigit():
             await query.answer("Invalid selection.", show_alert=True)
             return
+
         pid = int(pid_str)
+
         if pid not in eligible_bundle_plan_ids():
-            await query.answer("This plan is not eligible (must be under ₹50).", show_alert=True)
+            await query.answer(
+                "This plan is not eligible (maximum price ₹70).",
+                show_alert=True,
+            )
             return
 
         state = get_user_state(user_id)
         selected = list(dict.fromkeys(state["bundle_selected"]))
+
         if pid in selected:
             selected.remove(pid)
-            await query.answer(f"Removed {PLANS[pid]['name']} ({len(selected)}/4)")
+
+            await query.answer(
+                f"Removed {PLANS[pid]['name']} ({len(selected)}/4)"
+            )
+
         else:
             if len(selected) >= 4:
-                await query.answer("You can select at most 4 packs. Deselect one first.", show_alert=True)
+                await query.answer(
+                    "You can select at most 4 packs. Deselect one first.",
+                    show_alert=True,
+                )
                 return
+
             selected.append(pid)
-            await query.answer(f"Added {PLANS[pid]['name']} ({len(selected)}/4)")
+
+            await query.answer(
+                f"Added {PLANS[pid]['name']} ({len(selected)}/4)"
+            )
 
         update_user_state(user_id, bundle_selected=selected)
+
         heading = to_bold_sans(str(PLANS[16]["name"]))
+
         caption = (
             f"👑 {heading}\n\n"
-            f"Select 4 different plans priced below ₹50.\n"
+            f"Select 4 different plans priced at ₹70 or below.\n"
             f"Current Selection Count: {len(selected)}/4"
         )
+
         if query.message:
             try:
                 await query.message.edit_text(
@@ -1307,17 +1354,39 @@ async def handle_plan_16_callback(
                 )
             except BadRequest:
                 pass
+
         return
 
     if data == "p16_continue":
         state = get_user_state(user_id)
         selected = list(dict.fromkeys(state["bundle_selected"]))
+
         if len(selected) != 4:
-            await query.answer("Please select exactly 4 plans first.", show_alert=True)
+            await query.answer(
+                "Please select exactly 4 plans first.",
+                show_alert=True,
+            )
             return
+
+        # Validate eligibility again before payment
+        eligible_ids = eligible_bundle_plan_ids()
+
+        if any(pid not in eligible_ids for pid in selected):
+            await query.answer(
+                "One or more selected plans are no longer eligible.",
+                show_alert=True,
+            )
+            return
+
         await query.answer()
-        names_list = "\n".join(f"• {PLANS[p]['name']}" for p in selected)
+
+        names_list = "\n".join(
+            f"• {PLANS[p]['name']}"
+            for p in selected
+        )
+
         summary_heading = to_bold_sans("SELECTED BUNDLE SUMMARY")
+
         await send_rich_message(
             bot=context.bot,
             chat_id=chat_id,
@@ -1328,6 +1397,7 @@ async def handle_plan_16_callback(
                 ("TOTAL AMOUNT: ₹120", None),
             ],
         )
+
         await start_qr_payment(
             context=context,
             chat_id=chat_id,
@@ -1336,6 +1406,7 @@ async def handle_plan_16_callback(
             amount=int(PLANS[16]["price"]),
             selected_plans=selected,
         )
+
 
 
 # --- SPECIAL 17TH PLAN: ALL VIP PACK (IMGBB GALLERY) ---
