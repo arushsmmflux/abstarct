@@ -47,9 +47,9 @@ if len(ADMIN_IDS) > 3:
     raise ValueError("A maximum of 3 admin Telegram user IDs is allowed.")
 
 UPI_ID: str = "yourupi@okaxis"
-UPI_PAYEE_NAME: str = "Premium Store"
+UPI_PAYEE_NAME: str = "Premium Shop"
 
-START_IMAGE: str = "https://ibb.co/hRGFrQ71g"
+START_IMAGE: str = "https://ibb.co/7JhY9C8y"
 START_CAPTION: str = (
     "𝙃𝙀𝙔 👋🏻\n\n"
 "𝙒𝙀𝙇𝘾𝙊𝙈𝙀 𝙏𝙊 𝙊𝙐𝙍 𝙑𝙄𝙋 𝙈𝙈𝙎 𝙑𝙄𝘿𝙀𝙊 𝙃𝙐𝘽 🥵\n"
