@@ -68,6 +68,7 @@ START_CAPTION: str = (
 "🔥𝙄𝙉𝘿𝙄𝘼𝙉 𝘾#𝙋 😘❤️\n\n"
 "𝙒𝘼𝙏𝘾𝙃 𝙁𝙍𝙀𝙀 𝘿𝙀𝙈𝙊 🥵 \n"
 "𝙇𝙄𝙉𝙆 𝘼𝘾𝘾𝙀𝙎𝙎 𝙒𝙄𝙇𝙇 𝙄𝙉𝙎𝙏𝘼𝙉𝙏\n"
+)
 
 SUPPORT_URL: str = "https://t.me/YourSupportUsername"
 PROOF_URL: str = "https://t.me/YourProofChannel"
