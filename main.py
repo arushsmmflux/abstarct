@@ -70,8 +70,8 @@ START_CAPTION: str = (
 "𝙇𝙄𝙉𝙆 𝘼𝘾𝘾𝙀𝙎𝙎 𝙒𝙄𝙇𝙇 𝙄𝙉𝙎𝙏𝘼𝙉𝙏\n"
 )
 
-SUPPORT_URL: str = "https://t.me/YourSupportUsername"
-PROOF_URL: str = "https://t.me/YourProofChannel"
+SUPPORT_URL: str = "https://t.me/aineeherex"
+PROOF_URL: str = "https://t.me/proofbyainee"
 
 COMMON_BENEFITS: str = (
     "• Save directly to gallery\n"
@@ -167,7 +167,7 @@ VIP_IMAGES: list[str] = [
 PLANS: dict[int, dict[str, Any]] = {
     1: {
         "name": "𝙞𝙣𝙨𝙩𝙖𝙜𝙧𝙖𝙢 𝙫𝙞𝙧𝙖𝙡 🥵",
-        "price": 50,
+        "price": 60,
         "video_count": "50,000+",
         "image": "https://i.ibb.co/Fb6S1mYg/course1.jpg",
         "videos": [
@@ -175,6 +175,7 @@ PLANS: dict[int, dict[str, Any]] = {
             "https://videotourl.com/videos/1791607674607-203922d8-e261-4085-90fc-4be2fd62a6fb.mp4",
             "https://videotourl.com/videos/1797073375527-df676a48-e54b-409c-a2be-2f14ee57f9c4.mp4",
             "https://videotourl.com/videos/1797073823177-bbcfce7f-23ac-44a2-82d4-25fa2088c4b0.mp4",
+            "https://videotourl.com/videos/1797079253672-26ca6d93-b667-4b88-815b-250572a2a605.mp4",
             "https://videotourl.com/videos/1791607553470-a87b7709-29e5-449b-89d2-49ce97c8e367.mp4",
             "https://videotourl.com/videos/1797073658336-0cb7b437-a060-4f85-9425-7e5b7ef8e47c.mp4",
             "https://videotourl.com/videos/1791607607288-b1cc3341-7d49-473e-8544-840992806dab.mp4",
@@ -184,7 +185,7 @@ PLANS: dict[int, dict[str, Any]] = {
     },
     2: {
         "name": "𝙢𝙤𝙢 𝙖𝙣𝙙 𝙨𝙤𝙣 ❤️😘",
-        "price": 49,
+        "price": 60,
         "video_count": "45,000+",
         "image": "https://ibb.co/ZRqKVvRQ",
         "videos": [
@@ -201,7 +202,7 @@ PLANS: dict[int, dict[str, Any]] = {
     },
     3: {
         "name": "𝙘𝙝𝙞𝙡𝙙 𝙥𝙖𝙘𝙠 ( 𝙣𝙚𝙬 ) 💗🔥",
-        "price": 70,
+        "price": 75,
         "video_count": "70,000+",
         "image": "https://ibb.co/21H7BGM2",
         "videos": [
@@ -220,13 +221,15 @@ PLANS: dict[int, dict[str, Any]] = {
     },
     4: {
         "name": "𝙝𝙤𝙩 𝙗𝙝𝙖𝙗𝙝𝙞 🥵💦",
-        "price": 50,
+        "price": 60,
         "video_count": "40,000+",
         "image": "https://ibb.co/N6wzXDHw",
         "videos": [
              "https://videotourl.com/videos/1791611037316-4db456f2-f82c-4468-9f48-381341ed6e55.mp4",
             "https://videotourl.com/videos/1797065278369-22f84b2b-88fa-4003-b65d-43f44c0f2619.mp4",
             "https://videotourl.com/videos/1791611085614-c863517b-d989-4d6f-b6ef-d23db0b73f5a.mp4",
+            "https://videotourl.com/videos/1797079230347-02753ad4-d5f6-424b-9a8f-264e80025c7f.mp4",
+            "https://videotourl.com/videos/1797079431027-528252c0-efce-4ced-86b5-dce58a441b80.mp4",
             "https://videotourl.com/videos/1791611220352-ba6538bc-4db1-401e-81f7-88c53824e27f.mp4",
             "https://videotourl.com/videos/1797065934680-91002cc5-9e58-4348-bb97-e00906273a18.mp4",
             "https://videotourl.com/videos/1791609479203-02acf86c-6132-4bc2-8041-9f43ab529748.mp4",
@@ -243,6 +246,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "videos": [
             "https://videotourl.com/videos/1797073095312-bd67ecae-afe8-4d37-81e0-7c1630476751.mp4",
             "https://videotourl.com/videos/1797074021752-494bb199-6cd6-4066-8655-7f1904db63ec.mp4",
+            "https://videotourl.com/videos/1797079130195-c98fb2b1-8cda-4b39-ac62-31b2063df41e.mp4",
            "https://videotourl.com/videos/1791609855846-9b6bac98-1fcf-4d60-b612-3e5abaf6be7e.mp4",
             "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
         ],
@@ -257,6 +261,7 @@ PLANS: dict[int, dict[str, Any]] = {
              "https://videotourl.com/videos/1791611423923-36dbbbf3-84c1-4754-a7e4-dc05798eaa03.mp4",
             "https://videotourl.com/videos/1791611350514-052fe889-5ac7-4446-91ef-2f928070e131.mp4",
             "https://videotourl.com/videos/1791609591492-b5b0f616-27c5-436f-9aa9-e70720337677.mp4",
+            "https://videotourl.com/videos/1797079576257-f27f5119-a1e0-43f0-b64d-31f670da4d4d.mp4",
             "https://videotourl.com/videos/1791609952353-7ee9382f-6db6-4c43-86ed-c8f418a3282c.mp4",
             "https://videotourl.com/videos/1791609450717-98fd3d4d-533c-46fc-a290-9f9f937b6721.mp4",
         ],
@@ -275,19 +280,21 @@ PLANS: dict[int, dict[str, Any]] = {
     },
     8: {
         "name": "𝙧@𝙥𝙚 𝙫𝙞𝙙𝙚𝙤𝙨 ( 𝙣𝙚𝙬 ) 💗💦",
-        "price": 70,
+        "price": 75,
         "video_count": "18,000+",
         "image": "https://ibb.co/QF2v05qK",
         "videos": [
             "https://videotourl.com/videos/1791598317965-12b2368c-6035-4e43-b708-df28bcd246b6.mp4",
             "https://videotourl.com/videos/1791609986226-0b727823-bf05-42b7-80e8-c949f04b95ab.mp4",
             "https://videotourl.com/videos/1791598333066-6d6fc74f-945c-4641-99d1-d862e59790d4.mp4",
+            "https://videotourl.com/videos/1797079642038-3b33a3c9-5e27-43c9-a15c-0e935057a700.mp4",
+            "https://videotourl.com/videos/1797080447856-b51ae3cc-26b2-4e54-a761-6de29f6f95d9.mp4",
             "https://videotourl.com/videos/1791598348006-882fbe39-db59-4bb7-8636-1c2645fb93c0.mp4",
             "https://videotourl.com/videos/1791611260635-789f7a13-25cd-4204-8ffc-455168319040.mp4",
             "https://videotourl.com/videos/1791598360862-d0ddd962-c4e7-4c98-a860-d360bf6779f8.mp4",
-            "https://videotourl.com/videos/1791601968259-cb7b49a5-a8c5-45f9-9156-e08f71b052d0.mp4",
+            "https://videotourl.com/videos/1797080513202-f54a6064-4094-475f-a093-d589c2b6fd3d.mp4",
             "https://videotourl.com/videos/1791598382840-4245fa8e-38f8-4737-8bb9-a2b8641a3d0f.mp4",
-            "https://videotourl.com/videos/1791598397313-ff9dd5ef-d489-4715-a2ca-a71c8923f162.mp4"
+            "https://videotourl.com/videos/1797080728602-322077a1-5bb0-4136-9a19-f80ecda34024.mp4"
         ],
         "channel_link": "https://t.me/+YourChannelLink8",
     },
@@ -321,6 +328,7 @@ PLANS: dict[int, dict[str, Any]] = {
         "videos": [
             "https://www.image2url.com/r2/default/videos/1796975684693-970eb17b-c86d-4902-918e-918dfe59b1b3.mp4",
             "https://www.image2url.com/r2/default/videos/1796975791305-7504df5d-1b74-4733-9853-bd42006c3d65.mp4",
+            "https://videotourl.com/videos/1797079726204-febb0385-321c-48bb-ba27-2cc50d3bd5bc.mp4",
              "https://www.image2url.com/r2/default/videos/1796975898438-708da70c-c293-4a53-9d40-9541329d6e2c.mp4",
              "https://www.image2url.com/r2/default/videos/1796976037800-03df60f3-43a4-4e3f-a579-d63e104d2e8a.mp4",
              "https://www.image2url.com/r2/default/videos/1796976176219-3b2837eb-e0da-4ee7-b3b3-65aa3424fdf7.mp4",
@@ -341,7 +349,7 @@ PLANS: dict[int, dict[str, Any]] = {
     },
     13: {
         "name": "𝙙𝙚𝙨𝙞 𝙢𝙢𝙨 𝙞𝙣𝙙𝙞𝙖𝙣 💗🔥",
-        "price": 60,
+        "price": 65,
         "video_count": "38,000+",
         "image": "https://ibb.co/xZSmNhw",
         "videos": [
