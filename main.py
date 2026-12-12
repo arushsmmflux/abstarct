@@ -285,7 +285,6 @@ PLANS: dict[int, dict[str, Any]] = {
             "https://videotourl.com/videos/1791598382840-4245fa8e-38f8-4737-8bb9-a2b8641a3d0f.mp4",
             "https://videotourl.com/videos/1791598397313-ff9dd5ef-d489-4715-a2ca-a71c8923f162.mp4"
         ],
-        ],
         "channel_link": "https://t.me/+YourChannelLink8",
     },
     9: {
