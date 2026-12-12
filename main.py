@@ -49,22 +49,25 @@ if len(ADMIN_IDS) > 3:
 UPI_ID: str = "yourupi@okaxis"
 UPI_PAYEE_NAME: str = "Premium Store"
 
-START_IMAGE: str = "https://i.ibb.co/Fb6S1mYg/course1.jpg"
+START_IMAGE: str = "https://ibb.co/hRGFrQ71g"
 START_CAPTION: str = (
-    "𝗪𝗘𝗟𝗖𝗢𝗠𝗘 𝗧𝗢 𝗣𝗥𝗘𝗠𝗜𝗨𝗠 𝗛𝗨𝗕\n"
-    "Explore 17 curated packs, instant access, and verified delivery.\n"
-    "High-resolution media with gallery save and zero ads.\n"
-    "Fresh content added regularly for active members.\n"
-    "Preview any pack first using its dedicated demo.\n"
-    "Simple UPI QR payments with manual verification.\n"
-    "Track your orders, status, and history in My Profile.\n"
-    "Real customer proofs available anytime in Proofs.\n"
-    "Need help? Our team is ready via Support.\n"
-    "Bundle deal: Pick any 4 eligible packs in Pack 16.\n"
-    "Full access available in All VIP Pack (Pack 17).\n"
-    "Tap any pack below to view details and get started.\n"
-    "Fast, clear, and built for smooth browsing."
-)
+    "𝙃𝙀𝙔 👋🏻\n\n"
+"𝙒𝙀𝙇𝘾𝙊𝙈𝙀 𝙏𝙊 𝙊𝙐𝙍 𝙑𝙄𝙋 𝙈𝙈𝙎 𝙑𝙄𝘿𝙀𝙊 𝙃𝙐𝘽 🥵\n"
+"𝙏𝙍𝙐𝙎𝙏𝙀𝘿 𝘽𝙊𝙏 𝙀𝙑𝙀𝙍 𝙒𝙄𝙏𝙃 𝙈𝙊𝙍𝙀 𝙏𝙃𝘼𝙉 70,000\n"
+"𝙐𝙎𝙀𝙍𝙎 🫶🏻\n\n"
+"𝙂𝙀𝙏 𝙋*𝙉 𝙈𝘼𝙏𝙀𝙍𝙄𝘼𝙇 𝙁𝙊𝙍 𝘾𝙃𝙀𝘼𝙋 𝙋𝙍𝙄𝘾𝙀 😍\n\n"
+"🔥 𝙈0𝙈 𝘼𝙉𝘿 𝙎𝙊.𝙉 💦❤️‍🔥\n"
+"🔥𝘽𝙃𝘼𝙄 𝘼𝙐𝙍 𝘽𝙀𝙃#𝘼𝙉 👅💦\n"
+"🔥𝘽𝘼𝘼𝙋 𝘼𝙐𝙍 𝘽𝙀𝙏𝙄 ❤️🌚\n"
+"🔥𝘽𝘼𝘾𝘾𝙃𝙊 𝙒𝘼𝙇𝙄 𝙑𝙄𝘿𝙀𝙊 ( 𝘾.𝙋 ) 🍑💦\n"
+"🔥𝙄𝙉𝙎𝙏𝘼𝙂𝙍𝘼𝙈 𝙑𝙄𝙍𝘼𝙇 𝙇𝙀𝘼𝙆 🥵\n"
+"🔥𝙂𝙄𝙍𝙇𝙎 𝙒𝙄𝙏𝙃 𝘼𝙉𝙄𝙈@𝙇𝙎 😍👉🏻👈🏻\n"
+"🔥1 𝙇𝘼𝙆𝙃 𝙑𝙄𝘿𝙀𝙊 𝙋𝘼𝘾𝙆 💦🍑\n"
+"🔥 𝘽𝙃𝘼𝘽𝙃𝙄 𝙆𝙄 𝙂@𝙉𝘿 🌚😍\n"
+"🔥 𝙃𝙊𝙏 𝘿𝙀𝙎𝙄 𝙑𝙄𝘿𝙀𝙊𝙎 🫶🏻❤️‍🔥\n"
+"🔥𝙄𝙉𝘿𝙄𝘼𝙉 𝘾#𝙋 😘❤️\n\n"
+"𝙒𝘼𝙏𝘾𝙃 𝙁𝙍𝙀𝙀 𝘿𝙀𝙈𝙊 🥵 \n"
+"𝙇𝙄𝙉𝙆 𝘼𝘾𝘾𝙀𝙎𝙎 𝙒𝙄𝙇𝙇 𝙄𝙉𝙎𝙏𝘼𝙉𝙏\n"
 
 SUPPORT_URL: str = "https://t.me/YourSupportUsername"
 PROOF_URL: str = "https://t.me/YourProofChannel"
@@ -1848,7 +1851,7 @@ async def handle_payment_screenshot_message(
     sub_time = tx["submitted_at"] or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     await message.reply_text(
-        "Your screenshot has been received successfully. Please wait 5–10 minutes while our admin checks your payment."
+        "Your screenshot has been received successfully❤️. Please wait 5–10 minutes while our admin checks your payment.✅"
     )
 
     heading = to_bold_sans("PAYMENT RECEIVED")
