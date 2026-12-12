@@ -1387,8 +1387,9 @@ async def show_vip_gallery_image(
     await query.answer()
 
 
+
 # ==============================================================================
-# 6. DEMO VIDEO SYSTEM (MEDIA GROUPS + NAVIGATION + POST-LAST-DEMO PROMPT)
+# 6. DEMO VIDEO SYSTEM (AUTO-SKIP FAILED URLS + NAVIGATION + POST-LAST PROMPT)
 # ==============================================================================
 
 async def send_demo_video_item(
@@ -1412,11 +1413,11 @@ async def send_demo_video_item(
         )
         return
 
-    if demo_index < 0 or demo_index > total:
-        return
+    if demo_index < 0:
+        demo_index = 0
 
-    # Last demo ke NEXT button par Oops message
-    if demo_index == total:
+    # NEXT clicked after the last demo
+    if demo_index >= total:
         if old_message_id is not None:
             try:
                 await context.bot.delete_message(
@@ -1453,180 +1454,213 @@ async def send_demo_video_item(
         )
         return
 
-    video_url = demos[demo_index]
+    # Try current URL, then automatically try following URLs if one fails
+    for current_index in range(demo_index, total):
 
-    if not isinstance(video_url, str):
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text="Invalid video link configured.",
+        video_url = demos[current_index]
+
+        if not isinstance(video_url, str):
+            continue
+
+        video_url = video_url.strip()
+
+        parsed = urlparse(video_url)
+
+        if parsed.scheme not in ("https", "http") or not parsed.netloc:
+            continue
+
+        current_num = current_index + 1
+
+        caption = (
+            f"🎬 {plan['name']}\n"
+            f"Demo {current_num} of {total}\n\n"
+            "This is a preview. Select an option below to continue."
         )
-        return
 
-    video_url = video_url.strip()
-    parsed = urlparse(video_url)
+        nav_row = []
 
-    if parsed.scheme not in ("https", "http") or not parsed.netloc:
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text="Invalid video URL. Please check the hosting link.",
-        )
-        return
+        if current_index > 0:
+            nav_row.append(
+                make_button(
+                    text="◀️ PREVIOUS",
+                    callback_data=f"demo_step:{plan_id}:{current_index - 1}",
+                )
+            )
 
-    current_num = demo_index + 1
-
-    caption = (
-        f"🎬 {plan['name']}\n"
-        f"Demo {current_num} of {total}\n\n"
-        "This is a preview. Select an option below to continue."
-    )
-
-    nav_row = []
-
-    if demo_index > 0:
+        # NEXT button remains available even on the last valid demo
         nav_row.append(
             make_button(
-                text="◀️ PREVIOUS",
-                callback_data=f"demo_step:{plan_id}:{demo_index - 1}",
+                text="NEXT DEMO ▶️",
+                callback_data=f"demo_step:{plan_id}:{current_index + 1}",
             )
         )
 
-    # Last demo par bhi NEXT button rahega
-    nav_row.append(
-        make_button(
-            text="NEXT DEMO ▶️",
-            callback_data=f"demo_step:{plan_id}:{demo_index + 1}",
-        )
-    )
+        keyboard_rows = [
+            nav_row,
+            [
+                make_button(
+                    text="◀️ BACK TO PLAN",
+                    callback_data=f"plan_open:{plan_id}",
+                )
+            ],
+        ]
 
-    keyboard_rows = [nav_row]
+        status_msg = None
+        temp_path = None
 
-    keyboard_rows.append([
-        make_button(
-            text="◀️ BACK TO PLAN",
-            callback_data=f"plan_open:{plan_id}",
-        )
-    ])
+        try:
+            status_msg = await context.bot.send_message(
+                chat_id=chat_id,
+                text=f"⏳ Loading demo {current_num}/{total}...",
+            )
 
-    status_msg = None
+            timeout = aiohttp.ClientTimeout(
+                total=300,
+                connect=30,
+                sock_read=120,
+            )
 
-    try:
-        status_msg = await context.bot.send_message(
-            chat_id=chat_id,
-            text=f"⏳ Loading demo {current_num}/{total}...",
-        )
+            headers = {
+                "User-Agent": "Mozilla/5.0",
+                "Accept": "video/mp4,video/*,*/*",
+            }
 
-        timeout = aiohttp.ClientTimeout(
-            total=300,
-            connect=30,
-            sock_read=120,
-        )
+            max_size = 49 * 1024 * 1024
+            downloaded_size = 0
 
-        headers = {
-            "User-Agent": "Mozilla/5.0",
-            "Accept": "video/mp4,video/*,*/*",
-        }
+            # Download to disk instead of RAM to reduce memory usage
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                suffix=".mp4",
+                delete=False,
+            ) as temp_file:
+                temp_path = temp_file.name
 
-        async with aiohttp.ClientSession(
-            timeout=timeout,
-            headers=headers,
-        ) as session:
+                async with aiohttp.ClientSession(
+                    timeout=timeout,
+                    headers=headers,
+                ) as session:
 
-            async with session.get(
-                video_url,
-                allow_redirects=True,
-            ) as response:
+                    async with session.get(
+                        video_url,
+                        allow_redirects=True,
+                    ) as response:
 
-                response.raise_for_status()
+                        response.raise_for_status()
 
-                content_type = response.headers.get(
-                    "Content-Type", ""
-                ).lower()
+                        content_type = response.headers.get(
+                            "Content-Type", ""
+                        ).lower()
 
-                if (
-                    "text/html" in content_type
-                    or "application/json" in content_type
-                ):
-                    raise ValueError(
-                        f"Host returned webpage instead of video: {content_type}"
+                        if (
+                            "text/html" in content_type
+                            or "application/json" in content_type
+                        ):
+                            raise ValueError("Not a direct video file")
+
+                        if (
+                            response.content_length
+                            and response.content_length > max_size
+                        ):
+                            raise ValueError("Video exceeds size limit")
+
+                        async for chunk in response.content.iter_chunked(
+                            256 * 1024
+                        ):
+                            downloaded_size += len(chunk)
+
+                            if downloaded_size > max_size:
+                                raise ValueError("Video exceeds size limit")
+
+                            temp_file.write(chunk)
+
+            if downloaded_size == 0:
+                raise ValueError("Empty video file")
+
+            if status_msg:
+                try:
+                    await status_msg.delete()
+                except TelegramError:
+                    pass
+
+            # Delete previous demo before sending the new one
+            if old_message_id is not None:
+                try:
+                    await context.bot.delete_message(
+                        chat_id=chat_id,
+                        message_id=old_message_id,
                     )
+                except TelegramError:
+                    pass
 
-                max_size = 49 * 1024 * 1024
-                content_length = response.content_length
-
-                if content_length and content_length > max_size:
-                    raise ValueError(
-                        "Video is larger than the 49 MB download limit."
-                    )
-
-                video_bytes = bytearray()
-
-                async for chunk in response.content.iter_chunked(1024 * 256):
-                    video_bytes.extend(chunk)
-
-                    if len(video_bytes) > max_size:
-                        raise ValueError(
-                            "Video is larger than the 49 MB download limit."
-                        )
-
-        if not video_bytes:
-            raise ValueError("Downloaded video is empty.")
-
-        video_file = io.BytesIO(video_bytes)
-        video_file.name = f"demo_{plan_id}_{current_num}.mp4"
-
-        if status_msg:
-            try:
-                await status_msg.delete()
-            except TelegramError:
-                pass
-
-        # Delete previous protected demo
-        if old_message_id is not None:
-            try:
-                await context.bot.delete_message(
+            with open(temp_path, "rb") as video_file:
+                await context.bot.send_video(
                     chat_id=chat_id,
-                    message_id=old_message_id,
+                    video=video_file,
+                    caption=caption,
+                    reply_markup=InlineKeyboardMarkup(keyboard_rows),
+                    protect_content=True,
+                    supports_streaming=True,
+                    read_timeout=180,
+                    write_timeout=180,
+                    connect_timeout=30,
+                    pool_timeout=30,
                 )
-            except TelegramError as exc:
-                logger.info("Previous demo deletion failed: %s", exc)
 
-        await context.bot.send_video(
-            chat_id=chat_id,
-            video=video_file,
-            caption=caption,
-            reply_markup=InlineKeyboardMarkup(keyboard_rows),
-            protect_content=True,
-            supports_streaming=True,
-            read_timeout=180,
-            write_timeout=180,
-            connect_timeout=30,
-            pool_timeout=30,
-        )
+            logger.info(
+                "Demo uploaded: plan=%s demo=%s",
+                plan_id,
+                current_num,
+            )
 
-        logger.info(
-            "Demo uploaded successfully: plan=%s demo=%s",
-            plan_id,
-            current_num,
-        )
+            return
 
-    except Exception as exc:
-        logger.exception(
-            "Demo download/upload failed: plan=%s demo=%s",
-            plan_id,
-            current_num,
-        )
+        except Exception as exc:
+            logger.warning(
+                "Skipping failed demo URL: plan=%s demo=%s error=%s",
+                plan_id,
+                current_num,
+                exc,
+            )
 
-        if status_msg:
-            try:
-                await status_msg.edit_text(
-                    f"⚠️ Demo {current_num}/{total} could not be loaded.\n\n"
-                    f"Error: {str(exc)[:300]}\n\n"
-                    "Please check this video hosting link."
+            if status_msg:
+                try:
+                    await status_msg.delete()
+                except TelegramError:
+                    pass
+
+            # Continue automatically to the next URL
+            continue
+
+        finally:
+            if temp_path:
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
+
+    # All remaining URLs failed
+    if old_message_id is not None:
+        try:
+            await context.bot.delete_message(
+                chat_id=chat_id,
+                message_id=old_message_id,
+            )
+        except TelegramError:
+            pass
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text="⚠️ Demo videos are temporarily unavailable.",
+        reply_markup=InlineKeyboardMarkup([
+            [
+                make_button(
+                    text="◀️ BACK TO PLAN",
+                    callback_data=f"plan_open:{plan_id}",
                 )
-            except TelegramError:
-                pass
-
-        return
+            ]
+        ]),
+    )
 
 
 async def handle_demo_step(
@@ -1649,7 +1683,10 @@ async def handle_demo_step(
     plan = PLANS.get(plan_id)
 
     if not plan:
-        await query.answer("Plan not found.", show_alert=True)
+        try:
+            await query.answer("Plan not found.", show_alert=True)
+        except TelegramError:
+            pass
         return
 
     demos = list(plan.get("videos") or [])
@@ -1658,10 +1695,17 @@ async def handle_demo_step(
         target_index = 0
 
     if target_index > len(demos):
-        await query.answer("No more demos.", show_alert=True)
+        try:
+            await query.answer("No more demos.", show_alert=True)
+        except TelegramError:
+            pass
         return
 
-    await query.answer()
+    # Answer callback immediately before downloading
+    try:
+        await query.answer()
+    except TelegramError:
+        pass
 
     await send_demo_video_item(
         context=context,
