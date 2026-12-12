@@ -306,7 +306,6 @@ PLANS: dict[int, dict[str, Any]] = {
         "videos": [
             "https://videotourl.com/videos/1797072714618-307fd686-61d6-40df-b31d-fd134eefb1b7.mp4",
             "https://videotourl.com/videos/1797072796385-cb0ad6b2-d991-4e31-9e4d-f8ff9afe5ef5.mp4",
-            "https://videotourl.com/videos/1791607674607-203922d8-e261-4085-90fc-4be2fd62a6fb.mp4",
         ],
         "channel_link": "https://t.me/+YourChannelLink10",
     },
@@ -333,7 +332,6 @@ PLANS: dict[int, dict[str, Any]] = {
             "https://videotourl.com/videos/1797073605120-0b35cb1d-14ee-45a8-a935-71716c8ad30f.mp4",
             "https://videotourl.com/videos/1797074088964-bff103dc-4bcf-43d1-8387-5b4f3daf12b2.mp4",
             "https://videotourl.com/videos/1797073697260-da8b9b44-616c-4f7d-84e6-dc7d9145b01b.mp4",
-            "https://videotourl.com/videos/1791598035486-79178a34-a631-49d2-870e-ff3425f1c058.mp4",
         ],
         "channel_link": "https://t.me/+YourChannelLink12",
     },
@@ -363,8 +361,6 @@ PLANS: dict[int, dict[str, Any]] = {
             "https://www.image2url.com/r2/default/videos/1796976780297-bef1f3e6-a728-4a9e-9b4a-fa8439b57e50.mp4",
             "https://videotourl.com/videos/1796976794852-f12bf818-cfa8-4d48-86d5-f79a54fdd5d5.mp4",
             "https://www.image2url.com/r2/default/videos/1796976818731-82dcb427-9ad1-4a21-9eab-a0ec73ea5d31.mp4",
-            "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
-            "https://videotourl.com/videos/1791614058029-1220e2df-44c4-467d-bbd7-755af32ada0c.mp4",
         ],
         "channel_link": "https://t.me/+YourChannelLink14",
     },
@@ -377,7 +373,6 @@ PLANS: dict[int, dict[str, Any]] = {
             "https://videotourl.com/videos/1797072750903-883624a1-8003-4a34-b866-ef7797923e8c.mp4",
             "https://videotourl.com/videos/1797072823513-2360e56e-b7fd-4ac9-a3cf-247e5697bcaa.mp4",
             "https://videotourl.com/videos/1797073024549-5b25d97a-aaf8-4716-b467-fb4875c2607b.mp4",
-            "https://videotourl.com/videos/1791611085614-c863517b-d989-4d6f-b6ef-d23db0b73f5a.mp4",
         ],
         "channel_link": "https://t.me/+YourChannelLink15",
     },
@@ -981,7 +976,7 @@ def build_main_menu_keyboard() -> InlineKeyboardMarkup:
 
             rows.append([
                 make_button(
-                    text=f"📦 {plan_name}  🔴  ₹{plan_price}",
+                    text=f"🔥 {plan_name}  •  ₹{plan_price}",
                     callback_data=f"plan_open:{plan_id}",
                     style="danger"
                 )
@@ -1045,7 +1040,7 @@ def build_check_plans_only_keyboard() -> InlineKeyboardMarkup:
 
             rows.append([
                 make_button(
-                    text=f"📦 {plan_name}  🔴  ₹{plan_price}",
+                    text=f"🔥 {plan_name}  •  ₹{plan_price}",
                     callback_data=f"plan_open:{plan_id}",
                     style="danger"
                 )
