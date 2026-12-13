@@ -2475,16 +2475,9 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat = update.effective_chat
     if not user or not chat:
         return
-
-    # Send the menu first so database work cannot delay the visible response.
+    upsert_user(user)
+    update_user_state(user.id, mode=None, active_trx_id=None)
     await send_main_menu(context, chat.id)
-
-    # Keep user registration/state updates after the menu is delivered.
-    try:
-        upsert_user(user)
-        update_user_state(user.id, mode=None, active_trx_id=None)
-    except Exception:
-        logger.exception("Failed to update user data during /start for user_id=%s", user.id)
 
 
 async def cmd_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2509,6 +2502,16 @@ async def cmd_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+async def delete_previous_bot_screen(query: Any) -> None:
+    """Delete the bot message whose navigation button was clicked."""
+    if not query or not query.message:
+        return
+    try:
+        await query.message.delete()
+    except TelegramError:
+        pass
+
+
 async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     if not query or not query.data:
@@ -2521,17 +2524,14 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if data == "menu_home":
         await query.answer()
-        if query.message and (query.message.video or query.message.photo):
-            try:
-                await query.message.delete()
-            except TelegramError:
-                pass
+        await delete_previous_bot_screen(query)
         update_user_state(user.id, mode=None, active_trx_id=None)
         await send_main_menu(context, chat_id)
         return
 
     if data == "menu_check_plans":
         await query.answer()
+        await delete_previous_bot_screen(query)
         heading = to_bold_sans("AVAILABLE PLANS")
         await send_rich_message(
             bot=context.bot,
@@ -2546,6 +2546,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if data == "demo_menu":
         await query.answer()
+        await delete_previous_bot_screen(query)
         await send_demo_selection_menu(context, chat_id)
         return
 
@@ -2562,6 +2563,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             await query.answer("Reviews have not been set by the admin yet.", show_alert=True)
             return
         await query.answer()
+        await delete_previous_bot_screen(query)
         try:
             await context.bot.copy_message(
                 chat_id=chat_id,
@@ -2575,6 +2577,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if data == "menu_proofs":
         await query.answer()
+        await delete_previous_bot_screen(query)
         await context.bot.send_message(
             chat_id=chat_id,
             text="View verified customer proofs here:",
@@ -2589,6 +2592,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if data == "menu_support":
         await query.answer()
+        await delete_previous_bot_screen(query)
         await context.bot.send_message(
             chat_id=chat_id,
             text="Need assistance? Reach our support team here:",
@@ -2603,6 +2607,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if data == "menu_profile":
         await query.answer()
+        await delete_previous_bot_screen(query)
         await send_user_profile(context, chat_id, user)
         return
 
@@ -2610,11 +2615,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         pid_raw = data.split(":", 1)[1]
         if pid_raw.isdigit() and int(pid_raw) in PLANS:
             await query.answer()
-            if query.message and query.message.video:
-                try:
-                    await query.message.delete()
-                except TelegramError:
-                    pass
+            await delete_previous_bot_screen(query)
             await open_plan_page(context, chat_id, user.id, int(pid_raw))
         else:
             await query.answer("Invalid plan.", show_alert=True)
@@ -2636,7 +2637,13 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         pid_raw = data.split(":", 1)[1]
         if pid_raw.isdigit() and int(pid_raw) in PLANS:
             await query.answer()
-            await send_demo_video_item(context, chat_id, int(pid_raw), 0)
+            await send_demo_video_item(
+                context,
+                chat_id,
+                int(pid_raw),
+                0,
+                old_message_id=query.message.message_id if query.message else None,
+            )
         else:
             await query.answer("Invalid demo plan.", show_alert=True)
         return
@@ -2657,6 +2664,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 await handle_plan_16_callback(update, context, "p16_continue")
                 return
             await query.answer()
+            await delete_previous_bot_screen(query)
             await start_qr_payment(
                 context=context,
                 chat_id=chat_id,
@@ -2675,6 +2683,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if data.startswith("pay_cancel:"):
         trx_id = data.split(":", 1)[1]
+        await delete_previous_bot_screen(query)
         await handle_cancel_purchase(update, context, trx_id)
         return
 
