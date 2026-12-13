@@ -2475,9 +2475,16 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat = update.effective_chat
     if not user or not chat:
         return
-    upsert_user(user)
-    update_user_state(user.id, mode=None, active_trx_id=None)
+
+    # Send the menu first so database work cannot delay the visible response.
     await send_main_menu(context, chat.id)
+
+    # Keep user registration/state updates after the menu is delivered.
+    try:
+        upsert_user(user)
+        update_user_state(user.id, mode=None, active_trx_id=None)
+    except Exception:
+        logger.exception("Failed to update user data during /start for user_id=%s", user.id)
 
 
 async def cmd_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
